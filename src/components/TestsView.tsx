@@ -159,6 +159,8 @@ export function TestsView({
                     ? 'Knochen spielen'
                     : u.id === 'anatomie-bindegewebe-2'
                     ? 'Bindegewebe spielen'
+                    : u.id === 'anatomie-gefaesssystem-3'
+                    ? 'Gefäßsystem spielen'
                     : u.title}
                 </span>
               </button>
@@ -251,7 +253,55 @@ export function TestsView({
                   key={test.id}
                   className="md:col-span-2 lg:col-span-3 bg-white rounded-3xl border border-[#d8e6df] shadow-sm overflow-hidden transition-all"
                 >
-                  <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                  {/* Mobile: Clean Full-Image Card without quick-jump buttons */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectTest(test, 'media')}
+                    aria-label={`${test.title} öffnen`}
+                    className="md:hidden relative block w-full aspect-[16/10] bg-[#f1f5f9] overflow-hidden group cursor-pointer text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-[#0d9488]/40"
+                  >
+                    {!heroFailed ? (
+                      <img
+                        src={heroSrc}
+                        alt={heroAlt}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setHeroImgFailedById((prev) => ({
+                            ...prev,
+                            [test.id]: true,
+                          }))
+                        }
+                        className="w-full h-full object-cover object-center group-active:scale-[1.02] transition-transform duration-200"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#0b2545] to-[#0d9488] flex flex-col items-center justify-center p-6 text-white">
+                        <BookOpen className="w-10 h-10 opacity-90 mb-2" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b2545]/92 via-[#0b2545]/35 to-transparent" />
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#0b2545]/78 backdrop-blur-xs text-[11px] font-semibold text-emerald-300">
+                        {test.unit.unitCode || meta?.label || test.subject}
+                      </span>
+                    </div>
+                    <div className="absolute bottom-3.5 left-4 right-4 flex items-end justify-between gap-3 text-white">
+                      <div className="min-w-0">
+                        <h3 className="font-display text-lg font-bold leading-snug text-balance">
+                          {test.title}
+                        </h3>
+                        <p className="font-mono text-[11px] text-white/85 tabular-nums mt-0.5">
+                          {test.unit.slides.length} Folien · 3 Karten-Level ·{' '}
+                          {test.unit.practiceTests.length} Probetests
+                        </p>
+                      </div>
+                      <span className="w-9 h-9 rounded-xl bg-white/15 backdrop-blur-xs border border-white/25 flex items-center justify-center shrink-0">
+                        <ArrowRight className="w-4 h-4 text-white" />
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Tablet / Desktop: Full Visual Showcase + Quick-Jump Deck */}
+                  <div className="hidden md:grid grid-cols-1 lg:grid-cols-12 items-stretch">
                     {/* Visual Anatomical Illustration Stage */}
                     <button
                       type="button"

@@ -639,11 +639,13 @@ export function PracticeTestModule({
       setStep(nextStep);
     }
     scrollToStageTop();
-    stepTabRefs.current[nextStep]?.scrollIntoView({
-      behavior: 'smooth',
-      inline: 'center',
-      block: 'nearest',
-    });
+    const tabEl = stepTabRefs.current[nextStep];
+    const tabListEl = tabEl?.parentElement;
+    if (tabEl && tabListEl) {
+      const targetLeft =
+        tabEl.offsetLeft - tabListEl.clientWidth / 2 + tabEl.clientWidth / 2;
+      tabListEl.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    }
   };
 
   const goNextStep = () => {

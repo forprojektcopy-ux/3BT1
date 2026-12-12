@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CURATED_TESTS } from './tests.ts';
 import { BINDEGEWEBE_LEARNING_UNIT } from './connectiveTissueUnitData.ts';
+import { VASCULAR_LEARNING_UNIT } from './vascularUnitData.ts';
 import { createRandomizedVariantFromPool } from '../utils/practiceVariantGenerator.ts';
 
 describe('CURATED_TESTS and Bindegewebe Learning Unit', () => {
@@ -138,5 +139,92 @@ describe('CURATED_TESTS and Bindegewebe Learning Unit', () => {
     mixedOdd.singleChoice.forEach((q) => {
       assert.ok(!boneIds.has(q.id), `Bone question ${q.id} leaked into Bindegewebe mix`);
     });
+  });
+});
+
+describe('Vascular Learning Unit (Lerneinheit 3)', () => {
+  it('registers Gefäßsystem unit with valid hero asset, video URL, and all 9 slides on disk', () => {
+    const vascularTest = CURATED_TESTS.find((t) => t.id === 'anatomie-gefaesssystem-3');
+    assert.ok(vascularTest?.unit, 'Gefäßsystem Lerneinheit should be present');
+    assert.equal(vascularTest.subject, 'anatomie');
+    assert.equal(vascularTest.unit.unitCode, 'Lerneinheit 03 · Anatomie');
+    assert.equal(vascularTest.unit.summaryKind, 'vascular');
+    assert.equal(vascularTest.unit.videoUrl, 'https://www.youtube.com/watch?v=7vKPToC-oeY');
+    assert.ok(vascularTest.unit.heroImageUrl?.endsWith('.jpg'));
+
+    const heroDiskPath = path.resolve(
+      process.cwd(),
+      vascularTest.unit.heroImageUrl!.replace(/^\//, '')
+    );
+    assert.ok(fs.existsSync(heroDiskPath), `Missing vascular hero on disk: ${heroDiskPath}`);
+
+    assert.equal(VASCULAR_LEARNING_UNIT.slides.length, 9);
+    let lastSec = -1;
+    VASCULAR_LEARNING_UNIT.slides.forEach((slide, idx) => {
+      assert.equal(slide.slideNumber, idx + 1);
+      assert.ok(slide.title.trim().length > 0);
+      assert.ok(slide.takeaways.length > 0);
+      assert.ok((slide.audioStartSec ?? 0) >= lastSec);
+      lastSec = slide.audioStartSec ?? 0;
+
+      const slideDiskPath = path.resolve(
+        process.cwd(),
+        'public',
+        slide.imageUrl.replace(/^\//, '')
+      );
+      assert.ok(fs.existsSync(slideDiskPath), `Missing slide image on disk: ${slideDiskPath}`);
+    });
+  });
+
+  it('includes all four 1:1 NotebookLM links for mindmap and green/orange/red decks', () => {
+    assert.equal(
+      VASCULAR_LEARNING_UNIT.mindmapExternalUrl,
+      'https://notebooklm.link.google/vawem59nnNoO'
+    );
+    const urlsByLevel = Object.fromEntries(
+      VASCULAR_LEARNING_UNIT.flashcardDecks.map((d) => [d.level, d.externalUrl])
+    );
+    assert.equal(urlsByLevel.easy, 'https://notebooklm.link.google/KBwpzO9DjWBq');
+    assert.equal(urlsByLevel.medium, 'https://notebooklm.link.google/FkhtASWFkF9n');
+    assert.equal(urlsByLevel.hard, 'https://notebooklm.link.google/P4ZVVDeae5Pl');
+  });
+
+  it('validates every vascular practice test variant, diagram pin, and pool isolation', () => {
+    assert.equal(VASCULAR_LEARNING_UNIT.practiceTests.length, 3);
+    for (const variant of VASCULAR_LEARNING_UNIT.practiceTests) {
+      assert.equal(variant.singleChoice.length, 10);
+      assert.equal(variant.multipleAnswer.length, 10);
+      assert.equal(variant.openQuestions.length, 4);
+      assert.ok(variant.diagramTasks.length >= 2);
+
+      for (const q of variant.singleChoice) {
+        assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
+      }
+      for (const q of variant.multipleAnswer) {
+        assert.ok(q.correctIndices.length > 0);
+        q.correctIndices.forEach((idx) =>
+          assert.ok(idx >= 0 && idx < q.options.length)
+        );
+      }
+      for (const task of variant.diagramTasks) {
+        assert.equal(task.pins.length, 6);
+        for (const pin of task.pins) {
+          assert.ok(
+            task.labelPool.includes(pin.correctLabel),
+            `labelPool missing "${pin.correctLabel}" in task ${task.id}`
+          );
+        }
+      }
+    }
+
+    const mixed = createRandomizedVariantFromPool(
+      VASCULAR_LEARNING_UNIT.practiceTests,
+      2,
+      () => 0.42
+    );
+    assert.equal(mixed.singleChoice.length, 10);
+    assert.equal(mixed.multipleAnswer.length, 10);
+    assert.equal(mixed.openQuestions.length, 4);
+    assert.equal(mixed.diagramTasks.length, 2);
   });
 });

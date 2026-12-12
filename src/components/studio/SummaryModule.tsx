@@ -6,7 +6,7 @@ interface SummaryModuleProps {
   intro: string;
   sections: SummarySection[];
   sourceNote: string;
-  summaryKind?: 'bone' | 'connective_tissue';
+  summaryKind?: 'bone' | 'connective_tissue' | 'vascular';
   summaryTitle?: string;
   summaryBadge?: string;
   heroImageUrl?: string;
@@ -84,6 +84,39 @@ const CONNECTIVE_TISSUE_MATRIX = [
   },
 ];
 
+const VASCULAR_TYPE_MATRIX = [
+  {
+    type: 'Arterien (z. B. Aorta, A. pulmonalis)',
+    features: 'Führen vom Herzen weg · sehr dicke Tunica media (glatte Muskulatur + elastische Fasern) · Windkesselfunktion',
+    examples: 'Aorta (O₂-reich, Körperkreislauf) · A. pulmonalis (O₂-arm, Lungenkreislauf)',
+  },
+  {
+    type: 'Venen (z. B. V. cava, Beinvenen)',
+    features: 'Führen zum Herzen hin · dünnere Tunica media · Venenklappen in der Intima · Muskelpumpe (Insuffizienz → Varikosis)',
+    examples: 'V. cava superior/inferior (O₂-arm) · V. pulmonalis (O₂-reich)',
+  },
+  {
+    type: 'Kontinuierliche Kapillaren (Typ A)',
+    features: 'Geschlossenes Endothel (tight & adherens junctions) · enger Interzellularspalt · durchgehende Basalmembran',
+    examples: 'Skelettmuskel, Herzmuskel, Lunge, Gehirn (Blut-Hirn-Schranke)',
+  },
+  {
+    type: 'Fenestrierte Kapillaren (Typ B)',
+    features: 'Endothel mit großen Poren (Fenestrae) + Interzellularspalten · durchgehende Basalmembran',
+    examples: 'Nierenglomeruli, Darmschleimhaut, endokrine Drüsen',
+  },
+  {
+    type: 'Diskontinuierliche Kapillaren (Typ C)',
+    features: 'Lückenhafte Basalmembran · große inter- und intrazelluläre Lücken & breite Spalten',
+    examples: 'Leber, Milz, rotes Knochenmark',
+  },
+  {
+    type: 'Sonderschaltungen & Vasa Vasorum',
+    features: 'Pfortadersystem (2 Kapillarnetze) · AV-, arterielle & venöse Anastomosen · Wandversorgung über VVI, VVE & VVV',
+    examples: 'Darm→Leber (Pfortader) · Haut-AV-Anastomose · Wand großer Arterien/Venen',
+  },
+];
+
 export function SummaryModule({
   intro,
   sections,
@@ -100,6 +133,7 @@ export function SummaryModule({
   const [typesErr, setTypesErr] = useState(false);
 
   const isConnective = summaryKind === 'connective_tissue';
+  const isVascular = summaryKind === 'vascular';
   const resolvedHeroUrl = heroImageUrl || IMG_BONE_HERO;
   const resolvedHeroAlt =
     heroImageAlt || 'Anatomischer Längsschnitt eines Röhrenknochens';
@@ -173,7 +207,79 @@ export function SummaryModule({
       </div>
 
       {/* Visual Comparison & Mnemonics Section */}
-      {isConnective ? (
+      {isVascular ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
+          {/* Card 1: Arterie vs. Vene & Windkessel / Muskelpumpe */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div>
+              <p className="text-xs font-semibold text-[#0d9488]">Folien 3–6 · Kernmechanismen</p>
+              <h4 className="font-display text-lg font-bold text-[#0b2545] mt-0.5">
+                Windkesselfunktion &amp; Venen-Muskelpumpe
+              </h4>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 space-y-1">
+                <div className="text-xs sm:text-sm font-bold text-rose-950">
+                  Arterien · Windkessel
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  <strong>Systole:</strong> Elastische Tunica media dehnt sich und speichert Druck. <strong>Diastole:</strong> Aortenklappe schließt, Wand zieht sich elastisch zusammen → <strong>kontinuierlicher Fluss</strong>.
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 space-y-1">
+                <div className="text-xs sm:text-sm font-bold text-sky-950">
+                  Venen · Muskelpumpe &amp; Varikosis
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  <strong>Kontraktion:</strong> Obere Klappe auf, untere zu. <strong>Entspannung:</strong> Obere zu gegen Rückfluss. Sinkt die <strong>Wandspannung ↓</strong> → Insuffizienz / schwere Varikosis.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 leading-relaxed">
+              <strong className="text-[#0b2545]">Prüfungsfalle Kreislauf (Folie 1):</strong>{' '}
+              Die <strong>A. pulmonalis</strong> transportiert Blut VOM Herzen weg (daher Arterie), obwohl es sauerstoffarm ist. Die <strong>V. pulmonalis</strong> bringt sauerstoffreiches Blut ZUM linken Vorhof!
+            </div>
+          </div>
+
+          {/* Card 2: 3 Kapillartypen & Vasa Vasorum */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div>
+              <p className="text-xs font-semibold text-[#0d9488]">Folien 7–9 · Mikrozirkulation &amp; Wandversorgung</p>
+              <h4 className="font-display text-lg font-bold text-[#0b2545] mt-0.5">
+                3 Kapillartypen &amp; Vasa Vasorum
+              </h4>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                <div className="text-xs font-bold text-emerald-950">A · Kontinuierlich</div>
+                <p className="text-[11px] text-slate-700 mt-1 leading-relaxed">
+                  Tight &amp; adherens junctions, <strong>durchgehende Basalmembran</strong>.
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                <div className="text-xs font-bold text-amber-950">B · Fenestriert</div>
+                <p className="text-[11px] text-slate-700 mt-1 leading-relaxed">
+                  <strong>Fenestrae (Poren)</strong> + weiterhin durchgehende Basalmembran.
+                </p>
+              </div>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                <div className="text-xs font-bold text-indigo-950">C · Diskontinuierlich</div>
+                <p className="text-[11px] text-slate-700 mt-1 leading-relaxed">
+                  <strong>Lückenhafte Basalmembran</strong> + große Endothel-Lücken.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 leading-relaxed">
+              <strong className="text-[#0b2545]">Vasa Vasorum („Gefäße der Gefäße“):</strong>{' '}
+              <strong>VVI</strong> (vom Arterienlumen) · <strong>VVE</strong> (von außen) · <strong>VVV</strong> (Abfluss in Begleitvene).
+            </div>
+          </div>
+        </div>
+      ) : isConnective ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
           {/* Card 1: Stahlbeton-Prinzip (Folie 4) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
@@ -420,7 +526,17 @@ export function SummaryModule({
 
       {/* Visual Type Atlas (Cards on Mobile, Clean Table on Desktop) */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-8 space-y-5">
-        {isConnective ? (
+        {isVascular ? (
+          <div>
+            <p className="text-xs font-semibold text-[#0d9488]">Folien 1–9 · Prüfungsmatrix</p>
+            <h4 className="font-display text-xl font-bold text-[#0b2545] mt-0.5">
+              Alle Blutgefäße, Kapillartypen &amp; Schaltungen im Überblick
+            </h4>
+            <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+              Direkter Struktur-, Funktions- und Ortsvergleich für Arterien, Venen, alle drei Kapillartypen, Pfortader/Anastomosen und Vasa vasorum.
+            </p>
+          </div>
+        ) : isConnective ? (
           <div>
             <p className="text-xs font-semibold text-[#0d9488]">Folien 9–22 · Prüfungsmatrix</p>
             <h4 className="font-display text-xl font-bold text-[#0b2545] mt-0.5">
@@ -459,7 +575,12 @@ export function SummaryModule({
 
         {/* Mobile Card Stack (no horizontal scroll on phones) */}
         <div className="grid grid-cols-1 gap-3 md:hidden">
-          {(isConnective ? CONNECTIVE_TISSUE_MATRIX : BONE_TYPE_MATRIX).map((row, idx) => (
+          {(isVascular
+            ? VASCULAR_TYPE_MATRIX
+            : isConnective
+            ? CONNECTIVE_TISSUE_MATRIX
+            : BONE_TYPE_MATRIX
+          ).map((row, idx) => (
             <div
               key={row.type}
               className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-1.5"
@@ -488,16 +609,25 @@ export function SummaryModule({
             <thead>
               <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
                 <th className="py-3 pr-4">
-                  {isConnective ? 'Gewebeart' : 'Knochentyp'}
+                  {isVascular ? 'Gefäß / Typ' : isConnective ? 'Gewebeart' : 'Knochentyp'}
                 </th>
                 <th className="py-3 px-4">Merkmale aus der PowerPoint</th>
                 <th className="py-3 pl-4">
-                  {isConnective ? 'Typisches Vorkommen im Körper' : 'Lateinische & deutsche Beispiele'}
+                  {isVascular
+                    ? 'Beispiele / Organvorkommen'
+                    : isConnective
+                    ? 'Typisches Vorkommen im Körper'
+                    : 'Lateinische & deutsche Beispiele'}
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {(isConnective ? CONNECTIVE_TISSUE_MATRIX : BONE_TYPE_MATRIX).map((row) => (
+              {(isVascular
+                ? VASCULAR_TYPE_MATRIX
+                : isConnective
+                ? CONNECTIVE_TISSUE_MATRIX
+                : BONE_TYPE_MATRIX
+              ).map((row) => (
                 <tr key={row.type} className="align-top">
                   <td className="py-3.5 pr-4 font-display font-bold text-[#0b2545] whitespace-nowrap">
                     {row.type}

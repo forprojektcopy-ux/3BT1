@@ -117,6 +117,8 @@ export function extractPlayableUnits(tests: TestItem[]): PlayableUnitOption[] {
             ? 'Knochen'
             : t.id === 'anatomie-bindegewebe-2'
             ? 'Bindegewebe'
+            : t.id === 'anatomie-gefaesssystem-3'
+            ? 'Gefäßsystem'
             : t.title.slice(0, 18),
         questionCount: count,
       };

@@ -1393,6 +1393,7 @@ export function FlashcardsModule({ decks, unitId }: FlashcardsModuleProps) {
                         else handlePrev();
                       }
                     }}
+                    data-no-studio-swipe="true"
                     className="perspective-1400 relative z-10"
                   >
                     <motion.div

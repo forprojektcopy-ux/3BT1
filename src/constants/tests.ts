@@ -1,6 +1,7 @@
 import type { TestItem } from '../types';
 import { BONE_LEARNING_UNIT } from './boneUnitData';
 import { BINDEGEWEBE_LEARNING_UNIT } from './connectiveTissueUnitData';
+import { VASCULAR_LEARNING_UNIT } from './vascularUnitData';
 
 /**
  * Kuratierte Klassen-Tests & Lerneinheiten für 3BT1.
@@ -31,5 +32,18 @@ export const CURATED_TESTS: TestItem[] = [
     visibility: 'class',
     authorUid: 'curated',
     unit: BINDEGEWEBE_LEARNING_UNIT,
+  },
+  {
+    id: 'anatomie-gefaesssystem-3',
+    title: 'Gefäßsystem & Feinbau der Blutgefäße',
+    subject: 'anatomie',
+    date: 'Lerneinheit 3',
+    desc: 'Komplette Prüfungsvorbereitung: 9 PowerPoint-Folien, Windkessel-Video, Admin-Audio-Upload, Lernzusammenfassung, Mindmap, 3-Level-Karteikarten (Grün/Orange/Rot) und Probetests mit Gefäß-Grafiken.',
+    summary: VASCULAR_LEARNING_UNIT.summaryIntro,
+    tasks: 'Interaktive Probetests (Single Choice, Multiple Answer, Offene Fragen & Gefäß-Grafiken beschriften) im Lernstudio öffnen.',
+    mindmap: 'Interaktive Mindmap & NotebookLM-Verknüpfung im Lernstudio öffnen.',
+    visibility: 'class',
+    authorUid: 'curated',
+    unit: VASCULAR_LEARNING_UNIT,
   },
 ];

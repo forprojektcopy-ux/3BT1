@@ -483,6 +483,8 @@ export function buildGameQuestionPool(
         ? 'Anatomie · Knochen'
         : test.id === 'anatomie-bindegewebe-2'
         ? 'Anatomie · Bindegewebe'
+        : test.id === 'anatomie-gefaesssystem-3'
+        ? 'Anatomie · Gefäßsystem'
         : test.title;
 
     for (const variant of unit.practiceTests) {

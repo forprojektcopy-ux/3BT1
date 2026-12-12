@@ -41,7 +41,11 @@ import {
   type GateEntity,
   type PlayerState,
 } from '../../game/gameTypes';
-import { preloadAllGameSprites, type LoadedSprites } from '../../game/spriteLoader';
+import {
+  loadLoadingBackdrop,
+  preloadAllGameSprites,
+  type LoadedSprites,
+} from '../../game/spriteLoader';
 import { notifyProgressUpdated } from '../../utils/progressSync';
 
 interface BioFlyGameModalProps {
@@ -142,11 +146,27 @@ export function BioFlyGameModal({
   const [selectedAnswerIdx, setSelectedAnswerIdx] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth < 768 && window.innerHeight >= window.innerWidth
+      : false
+  );
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<LoadedSprites | null>(null);
+
+  useEffect(() => {
+    const syncOrientation = () => {
+      setIsPortraitMobile(
+        window.innerWidth < 768 && window.innerHeight >= window.innerWidth
+      );
+    };
+    syncOrientation();
+    window.addEventListener('resize', syncOrientation);
+    return () => window.removeEventListener('resize', syncOrientation);
+  }, []);
 
   // Sync game state to body attribute for verification & accessibility
   useEffect(() => {
@@ -235,7 +255,7 @@ export function BioFlyGameModal({
     simRef.current.questionCursor = 0;
   }, [selectedUnitId, tests]);
 
-  // Preload sprites & show loading screen cleanly
+  // Preload sprites & active loading screen backdrop cleanly
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -243,30 +263,46 @@ export function BioFlyGameModal({
     simRef.current.state = 'LOADING';
     setLoadProgress(12);
 
+    const portraitNow =
+      typeof window !== 'undefined' &&
+      window.innerWidth < 768 &&
+      window.innerHeight >= window.innerWidth;
     const minDelayMs = 1050;
     const startedAt = performance.now();
 
-    void preloadAllGameSprites((pct) => {
+    const backdropReadyPromise = loadLoadingBackdrop(portraitNow, 2800).then(
+      () => performance.now()
+    );
+    const spritesPromise = preloadAllGameSprites((pct) => {
       if (!cancelled) {
         setLoadProgress(Math.max(15, pct));
       }
-    }).then((loaded) => {
-      if (cancelled) return;
-      spritesRef.current = loaded;
-      const elapsed = performance.now() - startedAt;
-      const remaining = Math.max(0, minDelayMs - elapsed);
-      window.setTimeout(() => {
-        if (cancelled) return;
-        setLoadProgress(100);
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('autostart') === '1') {
-          startRunRef.current();
-        } else {
-          setScreenState('READY');
-          simRef.current.state = 'READY';
-        }
-      }, remaining);
     });
+
+    void Promise.all([spritesPromise, backdropReadyPromise]).then(
+      ([loaded, backdropLoadedAt]) => {
+        if (cancelled) return;
+        spritesRef.current = loaded;
+        setLoadProgress(100);
+        const visibleSince = Math.max(startedAt, backdropLoadedAt);
+        const elapsedSinceVisible = performance.now() - visibleSince;
+        const totalElapsed = performance.now() - startedAt;
+        const remaining = Math.max(
+          Math.max(0, minDelayMs - totalElapsed),
+          Math.max(0, 650 - elapsedSinceVisible)
+        );
+        window.setTimeout(() => {
+          if (cancelled) return;
+          const params = new URLSearchParams(window.location.search);
+          if (params.get('autostart') === '1') {
+            startRunRef.current();
+          } else {
+            setScreenState('READY');
+            simRef.current.state = 'READY';
+          }
+        }, remaining);
+      }
+    );
 
     return () => {
       cancelled = true;
@@ -1430,16 +1466,45 @@ export function BioFlyGameModal({
       {/* Loading Interface: Landscape Laptop (user artwork) + Mobile Portrait companion */}
       {screenState === 'LOADING' && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-gradient-to-b from-[#008db8] via-[#0099a8] to-[#007a8c]"
+          className="absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-gradient-to-b from-[#008db8] via-[#0099a8] to-[#007a8c]"
           data-testid="game-loading-screen"
         >
-          {/* Desktop / Landscape Loading Screen using the user's custom 4:3 Loading Artwork */}
-          <div className="hidden md:flex items-center justify-center w-full h-full p-4">
-            <div className="relative aspect-[4/3] w-full max-w-[min(92vw,calc(92vh*1.333))] rounded-2xl overflow-hidden shadow-2xl border-2 border-cyan-200/30">
+          {isPortraitMobile ? (
+            <div className="relative w-[min(92vw,calc(90vh*9/16))] aspect-[9/16] rounded-3xl overflow-hidden shadow-2xl border-2 border-cyan-200/35 bg-[#007a8c]">
+              <img
+                src={GAME_ART_ASSETS.loadingPortrait}
+                alt="Bio-Flug Spiel lädt"
+                loading="eager"
+                decoding="sync"
+                className="w-full h-full object-cover block"
+              />
+              <div
+                aria-label={`Ladefortschritt ${loadProgress}%`}
+                className="absolute rounded-full overflow-hidden"
+                style={{
+                  left: '10.6%',
+                  width: '78.8%',
+                  bottom: '8.3%',
+                  height: '4.1%',
+                }}
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#16a34a] via-[#4ade80] to-[#34d399] transition-[width] duration-150 shadow-[0_0_16px_rgba(74,222,128,0.85)]"
+                  style={{ width: `${Math.max(8, loadProgress)}%` }}
+                />
+              </div>
+              <div className="absolute right-3 bottom-2 text-[11px] font-mono font-bold text-white/95 bg-[#0b2545]/75 px-2 py-0.5 rounded-lg tabular-nums">
+                {loadProgress}%
+              </div>
+            </div>
+          ) : (
+            <div className="relative w-[min(92vw,calc(90vh*4/3))] aspect-[4/3] rounded-2xl overflow-hidden shadow-2xl border-2 border-cyan-200/30 bg-[#007a8c]">
               <img
                 src={GAME_ART_ASSETS.loadingLandscape}
                 alt="Bio-Flug Spiel lädt"
-                className="w-full h-full object-cover"
+                loading="eager"
+                decoding="sync"
+                className="w-full h-full object-cover block"
               />
               {/* Animated Green Bar aligned directly inside the artwork's bottom capsule frame */}
               <div
@@ -1461,36 +1526,7 @@ export function BioFlyGameModal({
                 {loadProgress}%
               </div>
             </div>
-          </div>
-
-          {/* Mobile Portrait Loading Screen using the custom vertical Loading Artwork */}
-          <div className="flex md:hidden items-center justify-center w-full h-full p-4 bg-gradient-to-b from-[#0099c4] via-[#009aa6] to-[#007a8c]">
-            <div className="relative aspect-[9/16] h-full max-h-[92vh] max-w-[92vw] rounded-3xl overflow-hidden shadow-2xl border-2 border-cyan-200/35">
-              <img
-                src={GAME_ART_ASSETS.loadingPortrait}
-                alt="Bio-Flug Spiel lädt"
-                className="w-full h-full object-cover"
-              />
-              <div
-                aria-label={`Ladefortschritt ${loadProgress}%`}
-                className="absolute rounded-full overflow-hidden"
-                style={{
-                  left: '8.8%',
-                  width: '82.4%',
-                  bottom: '8.1%',
-                  height: '4.4%',
-                }}
-              >
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#16a34a] via-[#4ade80] to-[#34d399] transition-[width] duration-100 shadow-[0_0_16px_rgba(74,222,128,0.85)]"
-                  style={{ width: `${Math.max(8, loadProgress)}%` }}
-                />
-              </div>
-              <div className="absolute right-3 bottom-2 text-[11px] font-mono font-bold text-white/95 bg-[#0b2545]/75 px-2 py-0.5 rounded-lg tabular-nums">
-                {loadProgress}%
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       )}
 

@@ -226,7 +226,10 @@ export type DiagramKind =
   | 'bone_types'
   | 'connective_classification'
   | 'cartilage_types'
-  | 'connective_fibers';
+  | 'connective_fibers'
+  | 'circulation_vasa'
+  | 'vessel_layers'
+  | 'capillary_types';
 
 export interface DiagramPin {
   id: string;
@@ -280,7 +283,7 @@ export interface PracticeAttemptRecord {
 
 export interface LearningUnitContent {
   unitCode: string;
-  summaryKind?: 'bone' | 'connective_tissue';
+  summaryKind?: 'bone' | 'connective_tissue' | 'vascular';
   summaryTitle?: string;
   summaryBadge?: string;
   heroImageUrl?: string;

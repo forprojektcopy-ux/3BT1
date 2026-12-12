@@ -147,14 +147,16 @@ test('enemies never overlap at spawn or during movement', () => {
   );
 });
 
-test('buildGameQuestionPool isolates subunit questions accurately for Knochen and Bindegewebe', () => {
+test('buildGameQuestionPool isolates subunit questions accurately for Knochen, Bindegewebe, and Gefäßsystem', () => {
   const knochenPool = buildGameQuestionPool(CURATED_TESTS, 'anatomie-knochen-1', () => 0.35);
   const bindePool = buildGameQuestionPool(CURATED_TESTS, 'anatomie-bindegewebe-2', () => 0.35);
+  const vascularPool = buildGameQuestionPool(CURATED_TESTS, 'anatomie-gefaesssystem-3', () => 0.35);
   const allPool = buildGameQuestionPool(CURATED_TESTS, 'all', () => 0.35);
 
   assert.ok(knochenPool.length >= 10);
   assert.ok(bindePool.length >= 10);
-  assert.ok(allPool.length >= knochenPool.length + bindePool.length - 5);
+  assert.ok(vascularPool.length >= 10);
+  assert.ok(allPool.length >= knochenPool.length + bindePool.length + vascularPool.length - 8);
 
   for (const q of knochenPool) {
     assert.equal(q.unitId, 'anatomie-knochen-1');
@@ -163,6 +165,12 @@ test('buildGameQuestionPool isolates subunit questions accurately for Knochen an
   }
   for (const q of bindePool) {
     assert.equal(q.unitId, 'anatomie-bindegewebe-2');
+    assert.ok(q.options.length >= 2);
+    assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
+  }
+  for (const q of vascularPool) {
+    assert.equal(q.unitId, 'anatomie-gefaesssystem-3');
+    assert.equal(q.unitLabel, 'Anatomie · Gefäßsystem');
     assert.ok(q.options.length >= 2);
     assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
   }

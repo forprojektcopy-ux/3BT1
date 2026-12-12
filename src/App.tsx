@@ -12,6 +12,7 @@ import { MascotAvatar } from './components/MascotAvatar';
 import { TourOverlay } from './components/TourOverlay';
 import { VerifyEmailView } from './components/VerifyEmailView';
 import { formatTimeoutRemaining } from './utils/validation';
+import { safeGetLocal, safeSetLocal } from './utils/storage';
 import type { TourStep } from './types';
 
 const LOGIN_TOUR_SEEN_KEY = '3bt1_tour_login_seen';
@@ -44,10 +45,10 @@ function AppShell() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') return;
 
-    if (localStorage.getItem(LOGIN_TOUR_SEEN_KEY) === '1') return;
+    if (safeGetLocal(LOGIN_TOUR_SEEN_KEY) === '1') return;
 
     setLoginTourActive(true);
-  }, [authReady, user]);
+  }, [authReady, user, isEarlyAccess]);
 
   const loginTourSteps: TourStep[] = useMemo(() => {
     const steps: TourStep[] = [
@@ -143,7 +144,7 @@ function AppShell() {
   }, [loginTourMode]);
 
   const closeLoginTour = () => {
-    localStorage.setItem(LOGIN_TOUR_SEEN_KEY, '1');
+    safeSetLocal(LOGIN_TOUR_SEEN_KEY, '1');
     setLoginTourActive(false);
   };
 

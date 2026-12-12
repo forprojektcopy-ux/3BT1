@@ -25,6 +25,9 @@ export function BoneDiagramCanvas({
   const isClassification = task.diagram === 'connective_classification';
   const isCartilage = task.diagram === 'cartilage_types';
   const isConnectiveFibers = task.diagram === 'connective_fibers';
+  const isCirculationVasa = task.diagram === 'circulation_vasa';
+  const isVesselLayers = task.diagram === 'vessel_layers';
+  const isCapillaryTypes = task.diagram === 'capillary_types';
 
   return (
     <div className="relative w-full bg-[#f8fafc] border border-slate-200 rounded-2xl overflow-hidden select-none">
@@ -430,6 +433,157 @@ export function BoneDiagramCanvas({
 
           {/* Center Matrix Hub */}
           <rect x="220" y="124" width="160" height="32" rx="16" fill="#0b2545" stroke="#0d9488" strokeWidth="2" />
+        </svg>
+      ) : isCirculationVasa ? (
+        <svg
+          viewBox="0 0 600 340"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Schematische Darstellung von Kreisläufen, Gefäßschaltungen und Vasa Vasorum"
+        >
+          {/* 3 Panel Frames */}
+          <rect x="14" y="14" width="204" height="312" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <rect x="230" y="14" width="176" height="312" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <rect x="418" y="14" width="168" height="312" rx="14" fill="#fff1f2" stroke="#fda4af" strokeWidth="1.5" />
+
+          {/* Left: Pulmonary + Heart + Systemic Circulation */}
+          <text x="116" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0b2545">KREISLÄUFE (FOLIE 1)</text>
+          {/* Upper Lung Loop */}
+          <ellipse cx="120" cy="60" rx="46" ry="20" fill="#eff6ff" stroke="#93c5fd" strokeWidth="1.6" />
+          <path d="M 86 60 Q 120 44 154 60 M 86 60 Q 120 76 154 60" stroke="#dc2626" strokeWidth="1.6" fill="none" />
+          <path d="M 96 150 L 96 76" stroke="#2563eb" strokeWidth="4" strokeLinecap="round" />
+          <path d="M 144 76 L 144 150" stroke="#dc2626" strokeWidth="4" strokeLinecap="round" />
+
+          {/* Central Heart Schematic */}
+          <rect x="78" y="142" width="42" height="58" rx="10" fill="#dbeafe" stroke="#1d4ed8" strokeWidth="2" />
+          <rect x="120" y="142" width="42" height="58" rx="10" fill="#fee2e2" stroke="#dc2626" strokeWidth="2" />
+          <text x="99" y="175" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1e3a8a">Rechts</text>
+          <text x="141" y="175" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#991b1b">Links</text>
+
+          {/* Lower Systemic Loop */}
+          <path d="M 144 200 L 144 274" stroke="#dc2626" strokeWidth="4.2" strokeLinecap="round" />
+          <path d="M 96 274 L 96 200" stroke="#2563eb" strokeWidth="4.2" strokeLinecap="round" />
+          <ellipse cx="120" cy="285" rx="54" ry="22" fill="#f8fafc" stroke="#64748b" strokeWidth="1.6" />
+          <path d="M 78 285 Q 120 268 162 285 M 78 285 Q 120 302 162 285" stroke="#0d9488" strokeWidth="1.6" fill="none" />
+
+          {/* Middle: Pfortadersystem (top) vs AV-Anastomose (bottom) */}
+          <text x="318" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0b2545">SCHALTUNG (FOLIE 2)</text>
+          {/* Top strip: 2 capillary beds in series */}
+          <path d="M 248 85 L 274 85" stroke="#dc2626" strokeWidth="4" />
+          <ellipse cx="294" cy="85" rx="22" ry="15" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.5" />
+          <path d="M 316 85 L 330 85" stroke="#7c3aed" strokeWidth="3.5" />
+          <ellipse cx="350" cy="85" rx="22" ry="15" fill="#dbeafe" stroke="#2563eb" strokeWidth="1.5" />
+          <path d="M 372 85 L 392 85" stroke="#2563eb" strokeWidth="4" />
+          <text x="318" y="120" textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#475569">2 Kapillarnetze in Serie</text>
+
+          <line x1="246" y1="168" x2="390" y2="168" stroke="#e2e8f0" strokeWidth="1.5" strokeDasharray="4 4" />
+
+          {/* Bottom strip: AV Anastomosis bypass */}
+          <path d="M 248 245 L 284 245" stroke="#dc2626" strokeWidth="4" />
+          <ellipse cx="318" cy="212" rx="34" ry="15" fill="#f1f5f9" stroke="#64748b" strokeWidth="1.4" />
+          <path d="M 284 245 Q 318 266 352 245" stroke="#0d9488" strokeWidth="4.5" fill="none" />
+          <path d="M 352 245 L 392 245" stroke="#2563eb" strokeWidth="4" />
+          <text x="318" y="286" textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#0f766e">Direkt-Kurzschluss</text>
+
+          {/* Right: Vasa Vasorum (Folie 9) */}
+          <text x="502" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#9f1239">VASA VASORUM (FOLIE 9)</text>
+          {/* Large Artery Wall & Lumen */}
+          <rect x="444" y="54" width="66" height="244" rx="12" fill="#fda4af" stroke="#e11d48" strokeWidth="1.8" />
+          <rect x="462" y="54" width="30" height="244" fill="#dc2626" />
+          {/* VVI branching out of lumen into wall */}
+          <path d="M 488 92 L 502 92 M 502 92 L 508 78 M 502 92 L 508 106" stroke="#7f1d1d" strokeWidth="2.4" fill="none" />
+          {/* VVE entering from outside */}
+          <path d="M 544 166 L 502 166 M 502 166 L 498 152 M 502 166 L 498 182" stroke="#be123c" strokeWidth="2.6" fill="none" />
+          {/* Accompanying Blue Vein & VVV */}
+          <rect x="538" y="198" width="22" height="100" rx="8" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="1.6" />
+          <path d="M 502 245 L 542 245 M 502 245 L 494 232 M 502 245 L 494 258" stroke="#1d4ed8" strokeWidth="2.4" fill="none" />
+        </svg>
+      ) : isVesselLayers ? (
+        <svg
+          viewBox="0 0 600 320"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Wandschichten von Arterie und Vene sowie Windkessel und Muskelpumpe"
+        >
+          {/* Left Panel: Arterie vs Vene 3-Schichten */}
+          <rect x="14" y="14" width="286" height="292" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <text x="157" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0b2545">WANDBAU: ARTERIE VS. VENE (FOLIE 3)</text>
+
+          {/* Layered cross-section strips at left (x: 22..172) */}
+          <rect x="22" y="56" width="150" height="58" rx="10" fill="#fee2e2" stroke="#dc2626" strokeWidth="1.8" />
+          <text x="30" y="88" textAnchor="start" fontSize="9.5" fontWeight="700" fill="#991b1b">Endothel</text>
+          <circle cx="144" cy="85" r="14" fill="#ffffff" fillOpacity="0.55" stroke="#dc2626" strokeWidth="1.2" strokeDasharray="3 2" />
+
+          <rect x="22" y="128" width="150" height="78" rx="10" fill="#fecdd3" stroke="#be123c" strokeWidth="2" />
+          <text x="30" y="170" textAnchor="start" fontSize="9.5" fontWeight="700" fill="#881337">Muskulatur</text>
+          <circle cx="144" cy="166" r="14" fill="#ffffff" fillOpacity="0.55" stroke="#be123c" strokeWidth="1.2" strokeDasharray="3 2" />
+
+          <rect x="22" y="220" width="150" height="66" rx="10" fill="#e2e8f0" stroke="#64748b" strokeWidth="1.8" />
+          <text x="30" y="256" textAnchor="start" fontSize="9.5" fontWeight="700" fill="#334155">Bindegewebe</text>
+          <circle cx="144" cy="253" r="14" fill="#ffffff" fillOpacity="0.6" stroke="#64748b" strokeWidth="1.2" strokeDasharray="3 2" />
+
+          {/* Vene with Venenklappe */}
+          <rect x="196" y="64" width="84" height="218" rx="14" fill="#dbeafe" stroke="#2563eb" strokeWidth="2" />
+          <rect x="214" y="64" width="48" height="218" fill="#60a5fa" fillOpacity="0.45" />
+          {/* Valve cusps pointing up */}
+          <path d="M 214 168 Q 230 144 236 132 M 262 168 Q 246 144 240 132" stroke="#0b2545" strokeWidth="3.2" fill="none" strokeLinecap="round" />
+          <text x="238" y="268" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1e3a8a">Vene</text>
+
+          {/* Top Right Panel: Windkessel */}
+          <rect x="314" y="14" width="272" height="138" rx="14" fill="#fff1f2" stroke="#fda4af" strokeWidth="1.5" />
+          <text x="450" y="34" textAnchor="middle" fontSize="10" fontWeight="700" fill="#9f1239">ELASTISCHER DRUCKSPEICHER (FOLIE 4)</text>
+          <path d="M 350 86 Q 400 50 456 80 Q 512 110 560 80" stroke="#dc2626" strokeWidth="14" strokeLinecap="round" fill="none" strokeOpacity="0.35" />
+          <path d="M 350 86 Q 400 50 456 80 Q 512 110 560 80" stroke="#dc2626" strokeWidth="5" strokeLinecap="round" fill="none" />
+          <text x="450" y="132" textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#881337">Systole dehnt · Diastole treibt voran</text>
+
+          {/* Bottom Right Panel: Muskelpumpe */}
+          <rect x="314" y="166" width="272" height="140" rx="14" fill="#eff6ff" stroke="#93c5fd" strokeWidth="1.5" />
+          <text x="450" y="186" textAnchor="middle" fontSize="10" fontWeight="700" fill="#1e3a8a">RÜCKTRANSPORT (FOLIEN 5–6)</text>
+          {/* Left/Right squeezing muscles around vein */}
+          <ellipse cx="388" cy="238" rx="22" ry="38" fill="#fca5a5" stroke="#b91c1c" strokeWidth="1.6" />
+          <ellipse cx="524" cy="238" rx="22" ry="38" fill="#fca5a5" stroke="#b91c1c" strokeWidth="1.6" />
+          <rect x="434" y="198" width="44" height="84" rx="10" fill="#60a5fa" stroke="#1d4ed8" strokeWidth="1.8" />
+          <path d="M 412 238 L 430 238 M 500 238 L 482 238" stroke="#0b2545" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      ) : isCapillaryTypes ? (
+        <svg
+          viewBox="0 0 600 320"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Kapillarbett und Vergleich der 3 Kapillartypen A, B, C"
+        >
+          {/* Top Panel: Kapillarbett */}
+          <rect x="16" y="12" width="568" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          <path d="M 60 74 L 180 74 Q 300 44 420 74 L 540 74" stroke="#e11d48" strokeWidth="5" fill="none" />
+          <path d="M 180 74 Q 300 104 420 74" stroke="#2563eb" strokeWidth="5" fill="none" />
+          <path d="M 380 74 L 540 74" stroke="#2563eb" strokeWidth="7" fill="none" />
+          <path d="M 60 74 L 180 74" stroke="#dc2626" strokeWidth="7" fill="none" />
+          {/* Smooth muscle rings on arteriole */}
+          <g stroke="#0b2545" strokeWidth="2.4">
+            <line x1="88" y1="64" x2="88" y2="84" />
+            <line x1="116" y1="64" x2="116" y2="84" />
+          </g>
+          {/* Pericyte wrapping center capillary */}
+          <ellipse cx="300" cy="52" rx="28" ry="12" fill="#fef3c7" stroke="#d97706" strokeWidth="1.8" />
+
+          {/* Bottom 3 Columns: A, B, C */}
+          {/* A: Kontinuierlich */}
+          <rect x="16" y="144" width="180" height="162" rx="14" fill="#ecfdf5" stroke="#0d9488" strokeWidth="1.6" />
+          <text x="106" y="166" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#065f46">TYP A</text>
+          <circle cx="108" cy="230" r="36" fill="none" stroke="#0f766e" strokeWidth="5" />
+          <circle cx="108" cy="230" r="28" fill="#fee2e2" stroke="#dc2626" strokeWidth="4" />
+
+          {/* B: Fenestriert */}
+          <rect x="210" y="144" width="180" height="162" rx="14" fill="#fffbeb" stroke="#d97706" strokeWidth="1.6" />
+          <text x="300" y="166" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#92400e">TYP B</text>
+          <circle cx="300" cy="230" r="36" fill="none" stroke="#b45309" strokeWidth="5" />
+          <circle cx="300" cy="230" r="28" fill="#fee2e2" stroke="#dc2626" strokeWidth="4" strokeDasharray="5 4" />
+
+          {/* C: Diskontinuierlich */}
+          <rect x="404" y="144" width="180" height="162" rx="14" fill="#eef2ff" stroke="#4f46e5" strokeWidth="1.6" />
+          <text x="494" y="166" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#312e81">TYP C</text>
+          <circle cx="492" cy="230" r="36" fill="none" stroke="#4338ca" strokeWidth="4.5" strokeDasharray="10 8" />
+          <circle cx="492" cy="230" r="26" fill="#fee2e2" stroke="#dc2626" strokeWidth="4" strokeDasharray="9 9" />
         </svg>
       ) : (
         <svg

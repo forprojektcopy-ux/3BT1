@@ -249,15 +249,21 @@ export function AvatarCanvas({
     fallbackSrc,
   ]);
 
+  const [adminPortraitFailed, setAdminPortraitFailed] = useState(false);
+  const useAdminPortrait = isAdminPortrait && !adminPortraitFailed;
+
   return (
     <div
       className={`relative aspect-square bg-white overflow-hidden border border-slate-200 shrink-0 ${shapeClass} ${className}`}
     >
       <img
-        src={isAdminPortrait ? ADMIN_PORTRAIT_IMAGE : composedUrl}
-        alt={isAdminPortrait ? 'Admin Charakter-Avatar' : 'Dein Charakter-Avatar'}
+        src={useAdminPortrait ? ADMIN_PORTRAIT_IMAGE : composedUrl}
+        alt={useAdminPortrait ? 'Admin Charakter-Avatar' : 'Dein Charakter-Avatar'}
+        onError={() => {
+          if (useAdminPortrait) setAdminPortraitFailed(true);
+        }}
         className={`w-full h-full object-cover block ${
-          isAdminPortrait ? 'object-top' : ''
+          useAdminPortrait ? 'object-top' : ''
         }`}
       />
     </div>
