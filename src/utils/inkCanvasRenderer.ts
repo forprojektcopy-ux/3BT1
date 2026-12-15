@@ -1,4 +1,8 @@
-import type { WorksheetStroke } from '../types';
+import type { WorksheetEraserMode, WorksheetStroke } from '../types';
+import {
+  buildArrowheadGeometry,
+  buildInkRibbonPolygon,
+} from './inkGeometry';
 import { computeStrokeWidthPx } from './worksheetEngine';
 
 export function drawSmoothStroke(
@@ -17,7 +21,7 @@ export function drawSmoothStroke(
   ctx.fillStyle = stroke.color;
 
   if (stroke.tool === 'highlighter') {
-    ctx.globalAlpha = 0.34;
+    ctx.globalAlpha = 0.32;
     ctx.globalCompositeOperation = 'multiply';
   } else {
     ctx.globalAlpha = 1;
@@ -35,39 +39,35 @@ export function drawSmoothStroke(
     const lineWidth = computeStrokeWidthPx(stroke.widthRatio, widthPx, 0.55, stroke.tool);
     ctx.lineWidth = lineWidth;
 
-    if (shape === 'line' || shape === 'arrow') {
+    if (shape === 'line') {
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
+    } else if (shape === 'arrow') {
+      const arrow = buildArrowheadGeometry(x1, y1, x2, y2, lineWidth);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(arrow.shaftEnd.x, arrow.shaftEnd.y);
+      ctx.stroke();
 
-      if (shape === 'arrow') {
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const len = Math.hypot(dx, dy);
-        if (len > 4) {
-          const angle = Math.atan2(dy, dx);
-          const headLen = Math.min(26, Math.max(10, lineWidth * 3.4));
-          ctx.beginPath();
-          ctx.moveTo(x2, y2);
-          ctx.lineTo(
-            x2 - headLen * Math.cos(angle - Math.PI / 6),
-            y2 - headLen * Math.sin(angle - Math.PI / 6)
-          );
-          ctx.moveTo(x2, y2);
-          ctx.lineTo(
-            x2 - headLen * Math.cos(angle + Math.PI / 6),
-            y2 - headLen * Math.sin(angle + Math.PI / 6)
-          );
-          ctx.stroke();
+      if (arrow.headPolygon) {
+        ctx.beginPath();
+        ctx.moveTo(arrow.headPolygon[0].x, arrow.headPolygon[0].y);
+        for (let i = 1; i < arrow.headPolygon.length; i++) {
+          ctx.lineTo(arrow.headPolygon[i].x, arrow.headPolygon[i].y);
         }
+        ctx.closePath();
+        ctx.fill();
       }
     } else if (shape === 'rect') {
       const rx = Math.min(x1, x2);
       const ry = Math.min(y1, y2);
       const rw = Math.abs(x2 - x1);
       const rh = Math.abs(y2 - y1);
-      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.beginPath();
+      ctx.rect(rx, ry, rw, rh);
+      ctx.stroke();
     } else if (shape === 'circle') {
       const cx = (x1 + x2) / 2;
       const cy = (y1 + y2) / 2;
@@ -81,16 +81,15 @@ export function drawSmoothStroke(
     return;
   }
 
-  if (pts.length === 1) {
-    const r = computeStrokeWidthPx(stroke.widthRatio, widthPx, pts[0].p, stroke.tool) / 2;
-    ctx.beginPath();
-    ctx.arc(pts[0].x * widthPx, pts[0].y * heightPx, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
   if (stroke.tool === 'highlighter') {
+    if (pts.length === 1) {
+      const r = computeStrokeWidthPx(stroke.widthRatio, widthPx, pts[0].p, 'highlighter') / 2;
+      ctx.beginPath();
+      ctx.arc(pts[0].x * widthPx, pts[0].y * heightPx, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
     ctx.lineWidth = computeStrokeWidthPx(stroke.widthRatio, widthPx, 0.5, 'highlighter');
     ctx.beginPath();
     ctx.moveTo(pts[0].x * widthPx, pts[0].y * heightPx);
@@ -106,101 +105,89 @@ export function drawSmoothStroke(
     return;
   }
 
-  for (let i = 1; i < pts.length; i++) {
-    const prev = pts[i - 1];
-    const curr = pts[i];
-    const prevX = prev.x * widthPx;
-    const prevY = prev.y * heightPx;
-    const currX = curr.x * widthPx;
-    const currY = curr.y * heightPx;
-    ctx.lineWidth = computeStrokeWidthPx(
-      stroke.widthRatio,
-      widthPx,
-      (prev.p + curr.p) / 2,
-      'pen'
-    );
+  // Smooth continuous variable-width ink ribbon polygon (zero notches, natural velocity & pressure flow)
+  const polygon = buildInkRibbonPolygon(pts, widthPx, heightPx, stroke.widthRatio);
+  if (polygon.length >= 3) {
     ctx.beginPath();
-    if (i === 1) {
-      ctx.moveTo(prevX, prevY);
-      ctx.lineTo((prevX + currX) / 2, (prevY + currY) / 2);
-    } else {
-      const prev2 = pts[i - 2];
-      const mid1X = ((prev2.x + prev.x) / 2) * widthPx;
-      const mid1Y = ((prev2.y + prev.y) / 2) * heightPx;
-      const mid2X = (prevX + currX) / 2;
-      const mid2Y = (prevY + currY) / 2;
-      ctx.moveTo(mid1X, mid1Y);
-      ctx.quadraticCurveTo(prevX, prevY, mid2X, mid2Y);
+    ctx.moveTo(polygon[0].x, polygon[0].y);
+    for (let i = 1; i < polygon.length; i++) {
+      ctx.lineTo(polygon[i].x, polygon[i].y);
     }
-    ctx.stroke();
+    ctx.closePath();
+    ctx.fill();
   }
 
-  const last = pts[pts.length - 1];
-  const prev = pts[pts.length - 2];
-  ctx.lineWidth = computeStrokeWidthPx(stroke.widthRatio, widthPx, last.p, 'pen');
+  ctx.restore();
+}
+
+export function drawEraserCursorOverlay(
+  ctx: CanvasRenderingContext2D,
+  xNorm: number,
+  yNorm: number,
+  radiusNorm: number,
+  widthPx: number,
+  heightPx: number,
+  mode: WorksheetEraserMode
+): void {
+  const cx = xNorm * widthPx;
+  const cy = yNorm * heightPx;
+  const r = Math.max(4, radiusNorm * widthPx);
+
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(((prev.x + last.x) / 2) * widthPx, ((prev.y + last.y) / 2) * heightPx);
-  ctx.lineTo(last.x * widthPx, last.y * heightPx);
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = mode === 'spot' ? 'rgba(244, 63, 94, 0.12)' : 'rgba(239, 68, 68, 0.16)';
+  ctx.fill();
+
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(225, 29, 72, 0.85)';
+  if (mode === 'stroke') {
+    ctx.setLineDash([4, 3]);
+  }
   ctx.stroke();
 
+  // Inner crisp center crosshair dot for exact placement
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(225, 29, 72, 0.9)';
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawPenNibOverlay(
+  ctx: CanvasRenderingContext2D,
+  xNorm: number,
+  yNorm: number,
+  widthRatio: number,
+  color: string,
+  widthPx: number,
+  heightPx: number,
+  isHighlighter: boolean
+): void {
+  const cx = xNorm * widthPx;
+  const cy = yNorm * heightPx;
+  const r = Math.max(2, (computeStrokeWidthPx(widthRatio, widthPx, 0.55, isHighlighter ? 'highlighter' : 'pen')) * 0.5);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = isHighlighter ? 0.35 : 0.7;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
   ctx.restore();
 }
 
 export function drawIncrementalPenSegment(
   ctx: CanvasRenderingContext2D,
   stroke: WorksheetStroke,
-  fromIdx: number,
+  _fromIdx: number,
   widthPx: number,
   heightPx: number
 ): void {
-  const pts = stroke.points;
-  if (pts.length === 0) return;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = stroke.color;
-  ctx.fillStyle = stroke.color;
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-
-  if (pts.length === 1) {
-    const r = computeStrokeWidthPx(stroke.widthRatio, widthPx, pts[0].p, 'pen') / 2;
-    ctx.beginPath();
-    ctx.arc(pts[0].x * widthPx, pts[0].y * heightPx, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  const start = Math.max(1, fromIdx);
-  for (let i = start; i < pts.length; i++) {
-    const prev = pts[i - 1];
-    const curr = pts[i];
-    const prevX = prev.x * widthPx;
-    const prevY = prev.y * heightPx;
-    const currX = curr.x * widthPx;
-    const currY = curr.y * heightPx;
-    ctx.lineWidth = computeStrokeWidthPx(
-      stroke.widthRatio,
-      widthPx,
-      (prev.p + curr.p) / 2,
-      'pen'
-    );
-    ctx.beginPath();
-    if (i === 1) {
-      ctx.moveTo(prevX, prevY);
-      ctx.lineTo((prevX + currX) / 2, (prevY + currY) / 2);
-    } else {
-      const prev2 = pts[i - 2];
-      const mid1X = ((prev2.x + prev.x) / 2) * widthPx;
-      const mid1Y = ((prev2.y + prev.y) / 2) * heightPx;
-      const mid2X = (prevX + currX) / 2;
-      const mid2Y = (prevY + currY) / 2;
-      ctx.moveTo(mid1X, mid1Y);
-      ctx.quadraticCurveTo(prevX, prevY, mid2X, mid2Y);
-    }
-    ctx.stroke();
-  }
-  ctx.restore();
+  drawSmoothStroke(ctx, stroke, widthPx, heightPx);
 }

@@ -29,9 +29,11 @@ import type {
 } from '../../types';
 import { safeGetLocal, safeSetLocal } from '../../utils/storage';
 import {
-  drawIncrementalPenSegment,
+  drawEraserCursorOverlay,
+  drawPenNibOverlay,
   drawSmoothStroke,
 } from '../../utils/inkCanvasRenderer';
+import { smoothIncomingPoint } from '../../utils/inkGeometry';
 import {
   applyEraserToStrokes,
   clampZoomPercent,
@@ -72,6 +74,12 @@ const PEN_WIDTHS = [
   { id: 'thin', label: 'Fein', ratio: 0.0022, dotSizeClass: 'w-1.5 h-1.5' },
   { id: 'medium', label: 'Mittel', ratio: 0.0036, dotSizeClass: 'w-2.5 h-2.5' },
   { id: 'bold', label: 'Dick', ratio: 0.0058, dotSizeClass: 'w-3.5 h-3.5' },
+] as const;
+
+const ERASER_RADII = [
+  { id: 'small', label: 'Klein', radius: 0.014 },
+  { id: 'medium', label: 'Mittel', radius: 0.024 },
+  { id: 'large', label: 'Groß', radius: 0.038 },
 ] as const;
 
 const ZOOM_STEP_BUTTONS = [100, 130, 165, 200, 240] as const;
@@ -124,6 +132,7 @@ interface ContinuousWorksheetPageProps {
   promptBanner?: string;
   activeTool: ActiveTool;
   eraserMode: WorksheetEraserMode;
+  eraserRadius: number;
   penColor: string;
   highlighterColor: string;
   penWidthRatio: number;
@@ -148,6 +157,7 @@ function ContinuousWorksheetPage({
   promptBanner,
   activeTool,
   eraserMode,
+  eraserRadius,
   penColor,
   highlighterColor,
   penWidthRatio,
@@ -168,31 +178,61 @@ function ContinuousWorksheetPage({
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const staticCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const activeStrokeRef = useRef<WorksheetStroke | null>(null);
+  const draftEraserStrokesRef = useRef<WorksheetStroke[] | null>(null);
+  const draftEraserChangedRef = useRef(false);
   const lastEraserPtRef = useRef<{ x: number; y: number } | null>(null);
+  const hoverCursorRef = useRef<{ x: number; y: number } | null>(null);
+  const compositeRafRef = useRef<number | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
   const activePointerTypeRef = useRef<string | null>(null);
   const strokeStartMsRef = useRef<number>(0);
   const strokesRef = useRef<WorksheetStroke[]>(annotations.strokes);
+  strokesRef.current = annotations.strokes;
+  const historyRef = useRef<PageAnnotations[]>([]);
   const cssSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const activeToolRef = useRef(activeTool);
+  activeToolRef.current = activeTool;
+  const eraserModeRef = useRef(eraserMode);
+  eraserModeRef.current = eraserMode;
+  const eraserRadiusRef = useRef(eraserRadius);
+  eraserRadiusRef.current = eraserRadius;
+  const penColorRef = useRef(penColor);
+  penColorRef.current = penColor;
+  const highlighterColorRef = useRef(highlighterColor);
+  highlighterColorRef.current = highlighterColor;
+  const penWidthRatioRef = useRef(penWidthRatio);
+  penWidthRatioRef.current = penWidthRatio;
+
   const solution = pageNumber ? WORKSHEET_PAGE_SOLUTIONS[pageNumber] : undefined;
+
+  const pushPageUndoSnapshot = useCallback((snapshot: PageAnnotations) => {
+    historyRef.current = [...historyRef.current.slice(-24), snapshot];
+  }, []);
 
   useEffect(() => {
     const loaded = loadPageAnnotations(storageKey);
     setAnnotations(loaded);
-    strokesRef.current = loaded.strokes;
+    historyRef.current = [];
   }, [storageKey]);
 
   useEffect(() => {
-    strokesRef.current = annotations.strokes;
     safeSetLocal(storageKey, JSON.stringify(annotations));
   }, [annotations, storageKey]);
 
-  // Respond to side-rail Undo trigger when this page is the active target
+  // Respond to side-rail or keyboard Undo trigger when this page is the active target
   useEffect(() => {
     if (!undoSignal || undoSignal.targetKey !== pageKey) return;
+    if (historyRef.current.length > 0) {
+      const previous = historyRef.current[historyRef.current.length - 1];
+      historyRef.current = historyRef.current.slice(0, -1);
+      setAnnotations(previous);
+      setEditingBoxId(null);
+      return;
+    }
     setAnnotations((prev) => {
       if (prev.strokes.length > 0) {
         return { ...prev, strokes: prev.strokes.slice(0, -1) };
@@ -204,56 +244,134 @@ function ContinuousWorksheetPage({
     });
   }, [undoSignal, pageKey]);
 
-  const redrawCanvas = useCallback(() => {
+  const compositeVisibleFrame = useCallback(() => {
     const canvas = canvasRef.current;
-    const stage = stageRef.current;
-    if (!canvas || !stage) return;
-
-    const cssWidth = stage.clientWidth;
-    const cssHeight = stage.clientHeight;
-    if (cssWidth <= 0 || cssHeight <= 0) return;
-    cssSizeRef.current = { width: cssWidth, height: cssHeight };
-
-    const { width: targetW, height: targetH } = computeCanvasBackingSize(
-      cssWidth,
-      cssHeight,
-      window.devicePixelRatio || 1,
-      1650
-    );
-
-    if (Math.abs(canvas.width - targetW) >= 2 || Math.abs(canvas.height - targetH) >= 2) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-
+    const staticCanvas = staticCanvasRef.current;
+    const { width: cssW, height: cssH } = cssSizeRef.current;
+    if (!canvas || cssW <= 0 || cssH <= 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.setTransform(canvas.width / cssWidth, 0, 0, canvas.height / cssHeight, 0, 0);
-    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    ctx.setTransform(canvas.width / cssW, 0, 0, canvas.height / cssH, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
 
-    for (const s of strokesRef.current) {
-      drawSmoothStroke(ctx, s, cssWidth, cssHeight);
+    if (staticCanvas && staticCanvas.width > 0 && staticCanvas.height > 0) {
+      ctx.drawImage(staticCanvas, 0, 0, cssW, cssH);
     }
+
     if (activeStrokeRef.current) {
-      drawSmoothStroke(ctx, activeStrokeRef.current, cssWidth, cssHeight);
+      drawSmoothStroke(ctx, activeStrokeRef.current, cssW, cssH);
     }
-  }, []);
+
+    const hover = hoverCursorRef.current;
+    if (hover && !stylusSessionRef.current.isLiveZooming) {
+      const tool = activeToolRef.current;
+      if (tool === 'eraser') {
+        drawEraserCursorOverlay(
+          ctx,
+          hover.x,
+          hover.y,
+          eraserRadiusRef.current,
+          cssW,
+          cssH,
+          eraserModeRef.current
+        );
+      } else if (tool === 'pen' || tool === 'highlighter') {
+        drawPenNibOverlay(
+          ctx,
+          hover.x,
+          hover.y,
+          tool === 'highlighter' ? 0.022 : penWidthRatioRef.current,
+          tool === 'highlighter' ? highlighterColorRef.current : penColorRef.current,
+          cssW,
+          cssH,
+          tool === 'highlighter'
+        );
+      }
+    }
+  }, [stylusSessionRef]);
+
+  const scheduleComposite = useCallback(() => {
+    if (compositeRafRef.current !== null) return;
+    compositeRafRef.current = window.requestAnimationFrame(() => {
+      compositeRafRef.current = null;
+      compositeVisibleFrame();
+    });
+  }, [compositeVisibleFrame]);
 
   useEffect(() => {
-    redrawCanvas();
-  }, [annotations.strokes, zoomPercent, redrawCanvas]);
+    return () => {
+      if (compositeRafRef.current !== null) {
+        window.cancelAnimationFrame(compositeRafRef.current);
+      }
+    };
+  }, []);
+
+  const rebuildStaticCache = useCallback(
+    (sourceStrokes?: readonly WorksheetStroke[]) => {
+      const canvas = canvasRef.current;
+      const stage = stageRef.current;
+      if (!canvas || !stage) return;
+
+      const cssWidth = stage.clientWidth;
+      const cssHeight = stage.clientHeight;
+      if (cssWidth <= 0 || cssHeight <= 0) return;
+      cssSizeRef.current = { width: cssWidth, height: cssHeight };
+
+      const { width: targetW, height: targetH } = computeCanvasBackingSize(
+        cssWidth,
+        cssHeight,
+        window.devicePixelRatio || 1,
+        1650
+      );
+
+      if (Math.abs(canvas.width - targetW) >= 2 || Math.abs(canvas.height - targetH) >= 2) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      if (!staticCanvasRef.current) {
+        staticCanvasRef.current = document.createElement('canvas');
+      }
+      const staticCanvas = staticCanvasRef.current;
+      if (staticCanvas.width !== canvas.width || staticCanvas.height !== canvas.height) {
+        staticCanvas.width = canvas.width;
+        staticCanvas.height = canvas.height;
+      }
+
+      const sctx = staticCanvas.getContext('2d');
+      if (sctx) {
+        sctx.setTransform(staticCanvas.width / cssWidth, 0, 0, staticCanvas.height / cssHeight, 0, 0);
+        sctx.clearRect(0, 0, cssWidth, cssHeight);
+        const list = sourceStrokes ?? draftEraserStrokesRef.current ?? strokesRef.current;
+        for (const s of list) {
+          drawSmoothStroke(sctx, s, cssWidth, cssHeight);
+        }
+      }
+
+      compositeVisibleFrame();
+    },
+    [compositeVisibleFrame]
+  );
+
+  useEffect(() => {
+    rebuildStaticCache(annotations.strokes);
+  }, [annotations.strokes, zoomPercent, rebuildStaticCache]);
+
+  useEffect(() => {
+    scheduleComposite();
+  }, [activeTool, eraserMode, eraserRadius, penColor, highlighterColor, penWidthRatio, scheduleComposite]);
 
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage || typeof ResizeObserver === 'undefined') return;
     const obs = new ResizeObserver(() => {
       if (stylusSessionRef.current.isLiveZooming) return;
-      redrawCanvas();
+      rebuildStaticCache();
     });
     obs.observe(stage);
     return () => obs.disconnect();
-  }, [redrawCanvas, stylusSessionRef]);
+  }, [rebuildStaticCache, stylusSessionRef]);
 
   // Native non-passive touch blocker on canvas so Apple Pencil / palm / pinch never triggers Safari scroll or callout
   useEffect(() => {
@@ -289,12 +407,15 @@ function ContinuousWorksheetPage({
   const commitTextBox = () => {
     if (!editingBoxId) return;
     const trimmed = draftText.trim();
-    setAnnotations((prev) => ({
-      ...prev,
-      textBoxes: trimmed
-        ? prev.textBoxes.map((b) => (b.id === editingBoxId ? { ...b, text: draftText } : b))
-        : prev.textBoxes.filter((b) => b.id !== editingBoxId),
-    }));
+    setAnnotations((prev) => {
+      pushPageUndoSnapshot(prev);
+      return {
+        ...prev,
+        textBoxes: trimmed
+          ? prev.textBoxes.map((b) => (b.id === editingBoxId ? { ...b, text: draftText } : b))
+          : prev.textBoxes.filter((b) => b.id !== editingBoxId),
+      };
+    });
     setEditingBoxId(null);
     setDraftText('');
   };
@@ -308,6 +429,9 @@ function ContinuousWorksheetPage({
     activePointerIdRef.current = null;
     activePointerTypeRef.current = null;
     activeStrokeRef.current = null;
+    draftEraserStrokesRef.current = null;
+    draftEraserChangedRef.current = false;
+    hoverCursorRef.current = null;
     if (canvas) {
       try {
         if (canvas.hasPointerCapture(pid)) {
@@ -317,12 +441,34 @@ function ContinuousWorksheetPage({
         // Ignore
       }
     }
-    redrawCanvas();
-  }, [redrawCanvas]);
+    rebuildStaticCache(strokesRef.current);
+  }, [rebuildStaticCache]);
 
   const handlePointerEnterOrHover = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'pen') {
       stylusSessionRef.current.lastPenActivityMs = performance.now();
+    }
+    if (
+      activePointerIdRef.current === null &&
+      (e.pointerType === 'mouse' || e.pointerType === 'pen')
+    ) {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const pt = normalizePagePoint(
+        e.clientX,
+        e.clientY,
+        canvas.getBoundingClientRect(),
+        e.pressure
+      );
+      hoverCursorRef.current = { x: pt.x, y: pt.y };
+      scheduleComposite();
+    }
+  };
+
+  const handlePointerLeave = () => {
+    if (hoverCursorRef.current !== null && activePointerIdRef.current === null) {
+      hoverCursorRef.current = null;
+      scheduleComposite();
     }
   };
 
@@ -333,8 +479,10 @@ function ContinuousWorksheetPage({
       session.lastPenActivityMs = now;
     }
 
+    const touchType = (e.nativeEvent as unknown as { touchType?: string }).touchType;
     const role = classifyWorksheetPointer({
       pointerType: e.pointerType,
+      touchType,
       stylusOnlyMode,
       isPenActiveOrRecent: isPenSessionActive(session, now),
       activeTool,
@@ -371,10 +519,13 @@ function ContinuousWorksheetPage({
         color: penColor,
         fontSizeRatio: 0.017,
       };
-      setAnnotations((prev) => ({
-        ...prev,
-        textBoxes: [...prev.textBoxes, newBox],
-      }));
+      setAnnotations((prev) => {
+        pushPageUndoSnapshot(prev);
+        return {
+          ...prev,
+          textBoxes: [...prev.textBoxes, newBox],
+        };
+      });
       setEditingBoxId(newBox.id);
       setDraftText('');
       return;
@@ -404,16 +555,28 @@ function ContinuousWorksheetPage({
       canvas.getBoundingClientRect(),
       e.pressure
     );
+    hoverCursorRef.current = { x: pt.x, y: pt.y };
 
     if (activeTool === 'eraser') {
       activePointerIdRef.current = e.pointerId;
       activePointerTypeRef.current = e.pointerType;
       lastEraserPtRef.current = { x: pt.x, y: pt.y };
-      setAnnotations((prev) => {
-        const res = applyEraserToStrokes(prev.strokes, pt, pt, 0.022, eraserMode);
-        if (!res.changed) return prev;
-        return { ...prev, strokes: res.strokes };
-      });
+      const initial = strokesRef.current;
+      const res = applyEraserToStrokes(
+        initial,
+        pt,
+        pt,
+        eraserRadius,
+        eraserMode,
+        aspectRatio
+      );
+      draftEraserStrokesRef.current = res.strokes;
+      draftEraserChangedRef.current = res.changed;
+      if (res.changed) {
+        rebuildStaticCache(res.strokes);
+      } else {
+        scheduleComposite();
+      }
       return;
     }
 
@@ -436,17 +599,7 @@ function ContinuousWorksheetPage({
       points: [pt],
     };
     activeStrokeRef.current = newStroke;
-
-    if (newStroke.tool === 'pen') {
-      const ctx = canvas.getContext('2d');
-      const { width: cssW, height: cssH } = cssSizeRef.current;
-      if (ctx && cssW > 0 && cssH > 0) {
-        ctx.setTransform(canvas.width / cssW, 0, 0, canvas.height / cssH, 0, 0);
-        drawIncrementalPenSegment(ctx, newStroke, 0, cssW, cssH);
-        return;
-      }
-    }
-    redrawCanvas();
+    scheduleComposite();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -480,39 +633,46 @@ function ContinuousWorksheetPage({
       const pt = normalizePagePoint(lastEv.clientX, lastEv.clientY, rect, lastEv.pressure);
       const prevPt = lastEraserPtRef.current || pt;
       lastEraserPtRef.current = { x: pt.x, y: pt.y };
-      setAnnotations((prev) => {
-        const res = applyEraserToStrokes(prev.strokes, prevPt, pt, 0.022, eraserMode);
-        if (!res.changed) return prev;
-        return { ...prev, strokes: res.strokes };
-      });
+      hoverCursorRef.current = { x: pt.x, y: pt.y };
+
+      const currentStrokes = draftEraserStrokesRef.current ?? strokesRef.current;
+      const res = applyEraserToStrokes(
+        currentStrokes,
+        prevPt,
+        pt,
+        eraserRadius,
+        eraserMode,
+        aspectRatio
+      );
+      if (res.changed) {
+        draftEraserStrokesRef.current = res.strokes;
+        draftEraserChangedRef.current = true;
+        rebuildStaticCache(res.strokes);
+      } else {
+        scheduleComposite();
+      }
       return;
     }
 
     const active = activeStrokeRef.current;
     if (!active) return;
 
+    const minDist = 0.0012 / Math.max(1, zoomPercent / 100);
     const prevLen = active.points.length;
     for (let i = 0; i < eventList.length; i++) {
       const ev = eventList[i];
-      const pt = normalizePagePoint(ev.clientX, ev.clientY, rect, ev.pressure);
+      const rawPt = normalizePagePoint(ev.clientX, ev.clientY, rect, ev.pressure);
       const lastPt = active.points[active.points.length - 1];
-      if (!lastPt || Math.hypot(pt.x - lastPt.x, pt.y - lastPt.y) >= 0.0005) {
-        active.points.push(pt);
+      if (!lastPt || Math.hypot(rawPt.x - lastPt.x, rawPt.y - lastPt.y) >= minDist) {
+        active.points.push(smoothIncomingPoint(lastPt, rawPt, 0.26));
       }
     }
 
-    if (active.points.length === prevLen) return;
-
-    if (active.tool === 'pen') {
-      const ctx = canvas.getContext('2d');
-      const { width: cssW, height: cssH } = cssSizeRef.current;
-      if (ctx && cssW > 0 && cssH > 0) {
-        ctx.setTransform(canvas.width / cssW, 0, 0, canvas.height / cssH, 0, 0);
-        drawIncrementalPenSegment(ctx, active, prevLen, cssW, cssH);
-        return;
-      }
+    if (active.points.length !== prevLen) {
+      const latest = active.points[active.points.length - 1];
+      hoverCursorRef.current = { x: latest.x, y: latest.y };
+      scheduleComposite();
     }
-    redrawCanvas();
   };
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -530,6 +690,7 @@ function ContinuousWorksheetPage({
     if (activePointerIdRef.current !== e.pointerId) return;
     activePointerIdRef.current = null;
     activePointerTypeRef.current = null;
+    lastEraserPtRef.current = null;
 
     const canvas = canvasRef.current;
     if (canvas) {
@@ -542,14 +703,53 @@ function ContinuousWorksheetPage({
       }
     }
 
+    if (e.pointerType === 'touch') {
+      hoverCursorRef.current = null;
+    }
+
+    if (draftEraserStrokesRef.current !== null) {
+      const committedErased = draftEraserStrokesRef.current;
+      const didChange = draftEraserChangedRef.current;
+      draftEraserStrokesRef.current = null;
+      draftEraserChangedRef.current = false;
+      if (didChange) {
+        setAnnotations((prev) => {
+          pushPageUndoSnapshot(prev);
+          return {
+            ...prev,
+            strokes: committedErased,
+          };
+        });
+      } else {
+        scheduleComposite();
+      }
+      return;
+    }
+
     const finished = activeStrokeRef.current;
     activeStrokeRef.current = null;
-    lastEraserPtRef.current = null;
     if (finished && finished.points.length > 0) {
-      setAnnotations((prev) => ({
-        ...prev,
-        strokes: [...prev.strokes, finished],
-      }));
+      if (canvas) {
+        const endPt = normalizePagePoint(
+          e.clientX,
+          e.clientY,
+          canvas.getBoundingClientRect(),
+          e.pressure
+        );
+        const lastPt = finished.points[finished.points.length - 1];
+        if (Math.hypot(endPt.x - lastPt.x, endPt.y - lastPt.y) >= 0.0008) {
+          finished.points.push(endPt);
+        }
+      }
+      setAnnotations((prev) => {
+        pushPageUndoSnapshot(prev);
+        return {
+          ...prev,
+          strokes: [...prev.strokes, finished],
+        };
+      });
+    } else {
+      scheduleComposite();
     }
   };
 
@@ -576,7 +776,10 @@ function ContinuousWorksheetPage({
             <button
               type="button"
               onClick={() => {
-                setAnnotations({ strokes: [], textBoxes: [] });
+                setAnnotations((prev) => {
+                  pushPageUndoSnapshot(prev);
+                  return { strokes: [], textBoxes: [] };
+                });
                 setEditingBoxId(null);
               }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
@@ -687,6 +890,7 @@ function ContinuousWorksheetPage({
             handlePointerEnterOrHover(e);
             handlePointerMove(e);
           }}
+          onPointerLeave={handlePointerLeave}
           onPointerDown={handlePointerDown}
           onPointerUp={finishStroke}
           onPointerCancel={finishStroke}
@@ -696,8 +900,8 @@ function ContinuousWorksheetPage({
               ? 'cursor-grab active:cursor-grabbing'
               : activeTool === 'text'
               ? 'cursor-text'
-              : activeTool === 'eraser'
-              ? 'cursor-cell'
+              : activeTool === 'eraser' || activeTool === 'pen' || activeTool === 'highlighter'
+              ? 'cursor-none'
               : 'cursor-crosshair'
           }`}
         />
@@ -811,6 +1015,7 @@ export function WorksheetAnnotatorModule({
 
   const [activeTool, setActiveTool] = useState<ActiveTool>('pen');
   const [eraserMode, setEraserMode] = useState<WorksheetEraserMode>('spot');
+  const [eraserRadius, setEraserRadius] = useState<number>(ERASER_RADII[1].radius);
   const [penColor, setPenColor] = useState<string>(PEN_COLORS[0].hex);
   const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0].hex);
   const [penWidthRatio, setPenWidthRatio] = useState<number>(PEN_WIDTHS[1].ratio);
@@ -994,11 +1199,22 @@ export function WorksheetAnnotatorModule({
           return;
         }
         onClose();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (
+          document.activeElement?.tagName !== 'INPUT' &&
+          document.activeElement?.tagName !== 'TEXTAREA'
+        ) {
+          e.preventDefault();
+          setUndoSignal((prev) => ({
+            targetKey: lastInteractedKey || visiblePageNum,
+            seq: (prev?.seq || 0) + 1,
+          }));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isFullscreen, onClose]);
+  }, [isFullscreen, onClose, lastInteractedKey, visiblePageNum]);
 
   const stopInertia = useCallback(() => {
     if (inertiaRafRef.current !== null) {
@@ -1375,8 +1591,10 @@ export function WorksheetAnnotatorModule({
       }
     }
 
+    const touchType = (e.nativeEvent as unknown as { touchType?: string }).touchType;
     const role = classifyWorksheetPointer({
       pointerType: e.pointerType,
+      touchType,
       stylusOnlyMode: stylusOnlyModeRef.current,
       isPenActiveOrRecent: isPenSessionActive(session, now),
       activeTool: activeToolRef.current,
@@ -1689,6 +1907,7 @@ export function WorksheetAnnotatorModule({
                     aspectRatio={page.aspectRatio}
                     activeTool={activeTool}
                     eraserMode={eraserMode}
+                    eraserRadius={eraserRadius}
                     penColor={penColor}
                     highlighterColor={highlighterColor}
                     penWidthRatio={penWidthRatio}
@@ -1716,6 +1935,7 @@ export function WorksheetAnnotatorModule({
                     promptBanner={`Task: ${worksheet.separateSheetPrompt} (TIP: ${worksheet.separateSheetTip})`}
                     activeTool={activeTool}
                     eraserMode={eraserMode}
+                    eraserRadius={eraserRadius}
                     penColor={penColor}
                     highlighterColor={highlighterColor}
                     penWidthRatio={penWidthRatio}
@@ -1782,6 +2002,45 @@ export function WorksheetAnnotatorModule({
 
               <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
 
+              {/* Active Nib / Eraser Preview Badge */}
+              <div
+                aria-hidden="true"
+                title={
+                  activeTool === 'eraser'
+                    ? 'Aktive Radierergröße'
+                    : activeTool === 'highlighter'
+                    ? 'Aktive Markerfarbe'
+                    : 'Aktive Stiftspitze'
+                }
+                className="w-8 h-6 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0"
+              >
+                {activeTool === 'eraser' ? (
+                  <span
+                    style={{
+                      width: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
+                      height: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
+                    }}
+                    className={`rounded-full bg-rose-500/15 border border-rose-500 block ${
+                      eraserMode === 'stroke' ? 'border-dashed' : ''
+                    }`}
+                  />
+                ) : activeTool === 'highlighter' ? (
+                  <span
+                    style={{ backgroundColor: highlighterColor }}
+                    className="w-5 h-2.5 rounded-sm opacity-60 block"
+                  />
+                ) : (
+                  <span
+                    style={{
+                      backgroundColor: penColor,
+                      width: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
+                      height: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
+                    }}
+                    className="rounded-full block shadow-2xs"
+                  />
+                )}
+              </div>
+
               {/* Color Swatches */}
               <div className="flex flex-col items-center gap-1.5" role="group" aria-label="Stiftfarbe">
                 {(activeTool === 'highlighter' ? HIGHLIGHTER_COLORS : PEN_COLORS).map((c) => {
@@ -1815,7 +2074,7 @@ export function WorksheetAnnotatorModule({
                 })}
               </div>
 
-              {/* Eraser Mode Switch when Eraser active (Stelle vs. Strich) */}
+              {/* Eraser Mode & Size Switch when Eraser active */}
               {activeTool === 'eraser' && (
                 <>
                   <button
@@ -1837,6 +2096,23 @@ export function WorksheetAnnotatorModule({
                   >
                     <span>{eraserMode === 'spot' ? 'Stelle' : 'Strich'}</span>
                   </button>
+                  <div className="flex flex-col items-center gap-1" aria-label="Radiergummi-Größe">
+                    {ERASER_RADII.map((er) => (
+                      <button
+                        key={er.id}
+                        type="button"
+                        onClick={() => setEraserRadius(er.radius)}
+                        title={`Radierer: ${er.label}`}
+                        className={`w-8 h-6 rounded-lg text-[9px] font-bold cursor-pointer ${
+                          eraserRadius === er.radius
+                            ? 'bg-[#0b2545] text-white'
+                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {er.label.slice(0, 1)}
+                      </button>
+                    ))}
+                  </div>
                   <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
                 </>
               )}

@@ -1407,52 +1407,107 @@ export function MitschriftStudioModal({
           </div>
         </div>
 
-        {/* Sticky Right Side Tool Rail */}
+        {/* Sticky Right Side Tool Rail (Compact 2-Column Dock so all tools stay visible without clipping) */}
         <aside
           aria-label="Stifte und Werkzeuge"
           data-testid="mitschrift-side-rail"
-          className="shrink-0 self-start z-20 w-12 sm:w-14 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-md p-1.5 flex flex-col items-center gap-1.5 max-h-full overflow-y-auto no-scrollbar"
+          className="shrink-0 self-start z-20 w-[68px] sm:w-[78px] bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-md p-1.5 flex flex-col items-center gap-1.5 max-h-full overflow-y-auto no-scrollbar"
         >
           {!readOnly && (
             <>
-              {(
-                [
-                  { id: 'pen', label: 'Stift', icon: Pen },
-                  { id: 'highlighter', label: 'Marker', icon: Highlighter },
-                  { id: 'line', label: 'Linie', icon: Minus },
-                  { id: 'arrow', label: 'Pfeil', icon: ArrowRight },
-                  { id: 'rect', label: 'Rechteck', icon: Square },
-                  { id: 'circle', label: 'Kreis', icon: Circle },
-                  { id: 'eraser', label: 'Radierer', icon: Eraser },
-                  { id: 'text', label: 'Text-Notiz', icon: Type },
-                  { id: 'pan', label: 'Hand / Scrollen', icon: Hand },
-                ] as const
-              ).map((tool) => {
-                const Icon = tool.icon;
-                const active = activeTool === tool.id;
-                return (
-                  <button
-                    key={tool.id}
-                    type="button"
-                    aria-label={tool.label}
-                    title={tool.label}
-                    aria-pressed={active}
-                    onClick={() => setActiveTool(tool.id)}
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                      active
-                        ? 'bg-[#0d9488] text-white shadow-xs'
-                        : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
+              {/* Active Nib / Eraser Preview Badge */}
+              <div
+                aria-hidden="true"
+                title={
+                  activeTool === 'eraser'
+                    ? 'Aktive Radierergröße'
+                    : activeTool === 'highlighter'
+                    ? 'Aktive Markerfarbe'
+                    : 'Aktive Stiftspitze'
+                }
+                className="w-full h-6 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0"
+              >
+                {activeTool === 'eraser' ? (
+                  <span
+                    style={{
+                      width: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
+                      height: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
+                    }}
+                    className={`rounded-full bg-rose-500/15 border border-rose-500 block ${
+                      eraserMode === 'stroke' ? 'border-dashed' : ''
                     }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </button>
-                );
-              })}
+                  />
+                ) : activeTool === 'highlighter' ? (
+                  <span
+                    style={{ backgroundColor: highlighterColor }}
+                    className="w-6 h-2.5 rounded-sm opacity-60 block"
+                  />
+                ) : (
+                  <span
+                    style={{
+                      backgroundColor: penColor,
+                      width: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
+                      height: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
+                    }}
+                    className="rounded-full block shadow-2xs"
+                  />
+                )}
+              </div>
 
-              <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
+              <div className="grid grid-cols-2 gap-1 w-full">
+                {(
+                  [
+                    { id: 'pen', label: 'Stift', icon: Pen },
+                    { id: 'highlighter', label: 'Marker', icon: Highlighter },
+                    { id: 'line', label: 'Linie (Shift = gerade)', icon: Minus },
+                    { id: 'arrow', label: 'Pfeil (Shift = gerade)', icon: ArrowRight },
+                    { id: 'rect', label: 'Rechteck (Shift = Quadrat)', icon: Square },
+                    { id: 'circle', label: 'Kreis (Shift = 1:1)', icon: Circle },
+                    { id: 'eraser', label: 'Radierer', icon: Eraser },
+                    { id: 'text', label: 'Text-Notiz', icon: Type },
+                  ] as const
+                ).map((tool) => {
+                  const Icon = tool.icon;
+                  const active = activeTool === tool.id;
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      aria-label={tool.label}
+                      title={tool.label}
+                      aria-pressed={active}
+                      onClick={() => setActiveTool(tool.id)}
+                      className={`w-full h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0d9488] text-white shadow-xs'
+                          : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  aria-label="Hand / Scrollen"
+                  title="Hand / Scrollen"
+                  aria-pressed={activeTool === 'pan'}
+                  onClick={() => setActiveTool('pan')}
+                  className={`col-span-2 w-full h-7 rounded-lg flex items-center justify-center gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                    activeTool === 'pan'
+                      ? 'bg-[#0d9488] text-white shadow-xs'
+                      : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
+                  }`}
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                  <span>Hand</span>
+                </button>
+              </div>
+
+              <div className="w-full h-px bg-slate-200 shrink-0" />
 
               {/* Color Swatches + Custom Color Picker */}
-              <div className="flex flex-col items-center gap-1.5" role="group" aria-label="Farbe">
+              <div className="grid grid-cols-2 gap-1 justify-items-center w-full" role="group" aria-label="Farbe">
                 {(activeTool === 'highlighter' ? HIGHLIGHTER_COLORS : PEN_COLORS).map((c) => {
                   const selected =
                     activeTool === 'highlighter'
@@ -1469,7 +1524,7 @@ export function MitschriftStudioModal({
                           ? setHighlighterColor(c.hex)
                           : setPenColor(c.hex)
                       }
-                      className={`w-7 h-7 rounded-full flex items-center justify-center border-2 transition-transform cursor-pointer shrink-0 ${
+                      className={`w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full flex items-center justify-center border-2 transition-transform cursor-pointer ${
                         selected
                           ? 'border-[#0b2545] scale-110 shadow-xs'
                           : 'border-slate-200 hover:scale-105'
@@ -1477,14 +1532,14 @@ export function MitschriftStudioModal({
                     >
                       <span
                         style={{ backgroundColor: c.hex }}
-                        className="w-4.5 h-4.5 rounded-full block"
+                        className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full block"
                       />
                     </button>
                   );
                 })}
                 <label
                   title="Eigene Farbe wählen"
-                  className="w-7 h-7 rounded-full border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden hover:border-[#0d9488]"
+                  className="w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden hover:border-[#0d9488]"
                 >
                   <input
                     type="color"
@@ -1495,7 +1550,7 @@ export function MitschriftStudioModal({
                         ? setHighlighterColor(e.target.value)
                         : setPenColor(e.target.value)
                     }
-                    className="w-8 h-8 cursor-pointer border-0 bg-transparent p-0"
+                    className="w-7 h-7 cursor-pointer border-0 bg-transparent p-0"
                   />
                 </label>
               </div>
@@ -1503,7 +1558,7 @@ export function MitschriftStudioModal({
               {/* Spot vs. Whole-Stroke Eraser Controls */}
               {activeTool === 'eraser' && (
                 <>
-                  <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
+                  <div className="w-full h-px bg-slate-200 shrink-0" />
                   <button
                     type="button"
                     aria-label={
@@ -1519,18 +1574,18 @@ export function MitschriftStudioModal({
                     onClick={() =>
                       setEraserMode((m) => (m === 'spot' ? 'stroke' : 'spot'))
                     }
-                    className="w-9 sm:w-10 py-1.5 rounded-xl flex flex-col items-center justify-center text-[9px] font-extrabold cursor-pointer shrink-0 border bg-rose-50 text-rose-800 border-rose-200 hover:border-rose-400"
+                    className="w-full py-1 rounded-lg flex items-center justify-center text-[10px] font-extrabold cursor-pointer shrink-0 border bg-rose-50 text-rose-800 border-rose-200 hover:border-rose-400"
                   >
                     <span>{eraserMode === 'spot' ? 'Stelle' : 'Strich'}</span>
                   </button>
-                  <div className="flex flex-col items-center gap-1" aria-label="Radiergummi-Größe">
+                  <div className="grid grid-cols-3 gap-0.5 w-full" aria-label="Radiergummi-Größe">
                     {ERASER_RADII.map((er) => (
                       <button
                         key={er.id}
                         type="button"
                         onClick={() => setEraserRadius(er.radius)}
                         title={`Radierer: ${er.label}`}
-                        className={`w-8 h-6 rounded-lg text-[9px] font-bold cursor-pointer ${
+                        className={`h-6 rounded-md text-[9px] font-bold cursor-pointer ${
                           eraserRadius === er.radius
                             ? 'bg-[#0b2545] text-white'
                             : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
@@ -1550,8 +1605,8 @@ export function MitschriftStudioModal({
                 activeTool === 'rect' ||
                 activeTool === 'circle') && (
                 <>
-                  <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
-                  <div className="flex flex-col items-center gap-1" role="group" aria-label="Strichstärke">
+                  <div className="w-full h-px bg-slate-200 shrink-0" />
+                  <div className="grid grid-cols-2 gap-1 w-full" role="group" aria-label="Strichstärke">
                     {PEN_WIDTHS.map((w) => {
                       const active = penWidthRatio === w.ratio;
                       return (
@@ -1561,7 +1616,7 @@ export function MitschriftStudioModal({
                           aria-label={`Strichstärke ${w.label}`}
                           title={`Strich: ${w.label}`}
                           onClick={() => setPenWidthRatio(w.ratio)}
-                          className={`w-8 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                          className={`w-full h-6.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
                             active
                               ? 'bg-[#0b2545] text-white'
                               : 'bg-slate-50 text-[#0b2545] hover:bg-slate-100'
@@ -1575,7 +1630,7 @@ export function MitschriftStudioModal({
                 </>
               )}
 
-              <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
+              <div className="w-full h-px bg-slate-200 shrink-0" />
 
               {/* Stylus vs. Finger Mode */}
               <button
@@ -1587,89 +1642,92 @@ export function MitschriftStudioModal({
                     : 'Finger & Stift malen'
                 }
                 onClick={() => setStylusOnlyMode((v) => !v)}
-                className={`w-9 sm:w-10 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[9px] font-extrabold cursor-pointer shrink-0 border ${
+                className={`w-full py-1 rounded-lg flex items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer shrink-0 border ${
                   stylusOnlyMode
                     ? 'bg-[#0b2545] text-emerald-300 border-[#0b2545]'
                     : 'bg-amber-50 text-amber-800 border-amber-300'
                 }`}
               >
-                <Pen className="w-3.5 h-3.5" />
+                <Pen className="w-3 h-3" />
                 <span>{stylusOnlyMode ? 'Stift' : 'Finger'}</span>
               </button>
 
-              <div className="w-7 h-px bg-slate-200 my-0.5 shrink-0" />
-
-              <button
-                type="button"
-                aria-label="Rückgängig"
-                title="Rückgängig"
-                disabled={!canUndo}
-                onClick={handleUndo}
-                className="w-9 h-8 rounded-xl flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer shrink-0"
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Wiederholen"
-                title="Wiederholen"
-                disabled={!canRedo}
-                onClick={handleRedo}
-                className="w-9 h-8 rounded-xl flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer shrink-0"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
+              <div className="grid grid-cols-2 gap-1 w-full">
+                <button
+                  type="button"
+                  aria-label="Rückgängig"
+                  title="Rückgängig (Strg+Z)"
+                  disabled={!canUndo}
+                  onClick={handleUndo}
+                  className="w-full h-7 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Wiederholen"
+                  title="Wiederholen (Strg+Y)"
+                  disabled={!canRedo}
+                  onClick={handleRedo}
+                  className="w-full h-7 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </>
           )}
 
-          {/* Zoom Controls (always visible, including Admin readOnly inspection) */}
-          <button
-            type="button"
-            aria-label="Hineinzoomen"
-            title={`Zoom (${zoomPercent}%)`}
-            onClick={() => stepZoom(1)}
-            disabled={zoomPercent >= MAX_WORKSHEET_ZOOM}
-            className="w-9 h-8 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer shrink-0"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            title="Zoom zurücksetzen"
-            aria-label="Zoom zurücksetzen"
-            onClick={() => applyButtonZoom(MIN_WORKSHEET_ZOOM)}
-            className="text-[10px] font-mono font-bold text-slate-600 tabular-nums hover:text-[#0d9488] cursor-pointer"
-          >
-            <span ref={zoomReadoutRef} data-testid="mitschrift-zoom-readout">
-              {zoomPercent}%
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label="Herauszoomen"
-            title="Herauszoomen"
-            onClick={() => stepZoom(-1)}
-            disabled={zoomPercent <= MIN_WORKSHEET_ZOOM}
-            className="w-9 h-8 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer shrink-0"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-
-          {!readOnly && (
+          {/* Zoom Controls */}
+          <div className="grid grid-cols-2 gap-1 w-full">
             <button
               type="button"
-              aria-label="Papiermuster wechseln"
-              title="Papiervorlage wechseln"
-              onClick={() => {
-                const cur = activePageObj?.template || 'lined';
-                const idx = TEMPLATES.findIndex((t) => t.id === cur);
-                handleTemplateChange(TEMPLATES[(idx + 1) % TEMPLATES.length].id);
-              }}
-              className="w-9 h-8 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 cursor-pointer shrink-0"
+              aria-label="Hineinzoomen"
+              title={`Zoom (${zoomPercent}%)`}
+              onClick={() => stepZoom(1)}
+              disabled={zoomPercent >= MAX_WORKSHEET_ZOOM}
+              className="w-full h-7 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
             >
-              <Grid3X3 className="w-4 h-4" />
+              <ZoomIn className="w-3.5 h-3.5" />
             </button>
-          )}
+            <button
+              type="button"
+              aria-label="Herauszoomen"
+              title="Herauszoomen"
+              onClick={() => stepZoom(-1)}
+              disabled={zoomPercent <= MIN_WORKSHEET_ZOOM}
+              className="w-full h-7 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-1 w-full px-0.5">
+            <button
+              type="button"
+              title="Zoom zurücksetzen"
+              aria-label="Zoom zurücksetzen"
+              onClick={() => applyButtonZoom(MIN_WORKSHEET_ZOOM)}
+              className="text-[10px] font-mono font-bold text-slate-600 tabular-nums hover:text-[#0d9488] cursor-pointer"
+            >
+              <span ref={zoomReadoutRef} data-testid="mitschrift-zoom-readout">
+                {zoomPercent}%
+              </span>
+            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                aria-label="Papiermuster wechseln"
+                title="Papiervorlage wechseln"
+                onClick={() => {
+                  const cur = activePageObj?.template || 'lined';
+                  const idx = TEMPLATES.findIndex((t) => t.id === cur);
+                  handleTemplateChange(TEMPLATES[(idx + 1) % TEMPLATES.length].id);
+                }}
+                className="w-7 h-6.5 rounded-lg flex items-center justify-center bg-slate-50 text-[#0b2545] hover:bg-slate-100 cursor-pointer shrink-0"
+              >
+                <Grid3X3 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </aside>
       </main>
     </div>

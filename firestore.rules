@@ -617,7 +617,7 @@ service cloud.firestore {
 
     match /studentNotes/{noteId} {
       allow get: if isValidId(noteId)
-        && (isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid));
+        && (isAdmin() || (isVerifiedUser() && (resource == null || existing().ownerUid == request.auth.uid)));
       allow list: if isAdmin()
         || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
 
