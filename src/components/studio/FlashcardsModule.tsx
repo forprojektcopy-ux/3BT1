@@ -1012,15 +1012,17 @@ export function FlashcardsModule({ decks, unitId }: FlashcardsModuleProps) {
               </button>
             )}
 
-            <a
-              href={activeDeck.externalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 text-[#0b2545] hover:bg-slate-100 whitespace-nowrap"
-            >
-              <span>1:1 in NotebookLM</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            {Boolean(activeDeck.externalUrl) && (
+              <a
+                href={activeDeck.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 min-h-[42px] rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 text-[#0b2545] hover:bg-slate-100 whitespace-nowrap"
+              >
+                <span>1:1 in NotebookLM</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
           </div>
         </div>
 

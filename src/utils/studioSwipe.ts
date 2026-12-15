@@ -44,13 +44,14 @@ export function resolveStudioSwipeDirection(
 
 export function getAdjacentStudioStep(
   currentStep: StudioStepId,
-  direction: -1 | 1
+  direction: -1 | 1,
+  stepOrder: readonly StudioStepId[] = STUDIO_STEP_ORDER
 ): StudioStepId | null {
-  const currentIdx = STUDIO_STEP_ORDER.indexOf(currentStep);
+  const currentIdx = stepOrder.indexOf(currentStep);
   if (currentIdx === -1) return null;
   const nextIdx = currentIdx + direction;
-  if (nextIdx < 0 || nextIdx >= STUDIO_STEP_ORDER.length) {
+  if (nextIdx < 0 || nextIdx >= stepOrder.length) {
     return null;
   }
-  return STUDIO_STEP_ORDER[nextIdx];
+  return stepOrder[nextIdx];
 }

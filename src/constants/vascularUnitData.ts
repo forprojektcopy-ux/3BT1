@@ -28,7 +28,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 2,
     title: 'Folie 2 · Blutgefäße: Bauprinzip, Pfortader & Anastomosen',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-1_624ba368.png',
-    audioStartSec: 95,
+    audioStartSec: 285,
     takeaways: [
       'Generelles Bauprinzip: Blut fließt über Arteriolen durch genau 1 Kapillargebiet in Venolen.',
       'Pfortadersystem (2 Kapillargebiete hintereinander): Venöses Blut aus dem ersten Kapillarbett (z. B. Darm) zieht über eine Pfortader in ein zweites Kapillargebiet (z. B. Leber).',
@@ -40,7 +40,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 3,
     title: 'Folie 3 · Feinbau: Arterie vs. Vene (3 Wandschichten)',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-2_83de3bd2.png',
-    audioStartSec: 195,
+    audioStartSec: 580,
     takeaways: [
       'Drei gemeinsame Wandschichten von innen nach außen: Tunica interna (Intima), Tunica media (Media) und Tunica externa (Adventitia).',
       'Tunica interna (Intima): Endothel, lockeres Bindegewebe und Lamina elastica interna — in Venen bildet sie zusätzlich die Venenklappen.',
@@ -52,7 +52,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 4,
     title: 'Folie 4 · Feinbau: Arterie & Windkesselfunktion',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-3_6b836e5e.png',
-    audioStartSec: 300,
+    audioStartSec: 870,
     takeaways: [
       'Herznahe elastische Arterien (z. B. Aorta) speichern während der Systole durch elastische Dehnung einen Teil des Schlagvolumens (Windkesselfunktion).',
       'In der Diastole schließt die Aortenklappe und die gedehnte Arterienwand zieht sich elastisch zusammen → das Blut fließt gleichmäßig und kontinuierlich weiter.',
@@ -64,7 +64,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 5,
     title: 'Folie 5 · Feinbau: Vene, Venenklappen & Muskelpumpe',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-4_502725be.png',
-    audioStartSec: 410,
+    audioStartSec: 1160,
     takeaways: [
       'Schritt 1 (vor Muskelkontraktion): Blut strömt passiv von unten in das Venensegment ein.',
       'Schritt 2 (Muskelkontraktion): Skelettmuskel komprimiert die Vene → Druck steigt → obere Klappe öffnet, untere schließt → Blut fließt Richtung Herz.',
@@ -76,7 +76,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 6,
     title: 'Folie 6 · Venenklappen: Gesund vs. Insuffizienz vs. Varikosis',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-5_a71da459.png',
-    audioStartSec: 515,
+    audioStartSec: 1455,
     takeaways: [
       'Gesunde Venenklappen schließen bei Muskelentspannung absolut dicht ab und lassen Blut ausschließlich herzwärts strömen.',
       'Klappeninsuffizienz: Durch sinkende Wandspannung (↓) schließen die Klappensegel nicht mehr vollständig → venöser Rückfluss (Reflux).',
@@ -88,7 +88,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 7,
     title: 'Folie 7 · Feinbau: Kapillarbett, Endothel & Perizyt',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-6_362b67c2.png',
-    audioStartSec: 620,
+    audioStartSec: 1745,
     takeaways: [
       'Blutstrom-Richtung im Mikrogefäßnetz: Arteriole (O₂-reich) → Kapillaren (Stoff- und Gasaustausch) → Venole (O₂-arm).',
       'Glatte Gefäßmuskelzellen umgeben Arteriolen und steuern als „Widerstandsgefäße“ den Blutdruck und die Durchblutung des Kapillarbetts.',
@@ -100,7 +100,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 8,
     title: 'Folie 8 · Feinbau: Die 3 Kapillartypen (A, B, C)',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-7_41ca70e8.png',
-    audioStartSec: 725,
+    audioStartSec: 2040,
     takeaways: [
       'A · Kontinuierlicher Typ: Geschlossene Endothelzellschicht (tight & adherens junctions), enger Interzellularspalt und durchgehende Basalmembran (z. B. Muskel, Gehirn).',
       'B · Fenestrierter Typ: Durchgehende Basalmembran, aber Endothel mit großen Poren (Fenestrae) für hohen Flüssigkeitsaustausch (z. B. Niere, Darm, endokrine Drüsen).',
@@ -112,7 +112,7 @@ export const VASCULAR_SLIDES: SlideItem[] = [
     slideNumber: 9,
     title: 'Folie 9 · Versorgung der Gefäßwand: Vasa Vasorum',
     imageUrl: '/assets/aistudio/0d8e000ee9d328d102517285713ec8db-8_e4edb870.png',
-    audioStartSec: 840,
+    audioStartSec: 2325,
     takeaways: [
       'Vasa vasorum („Gefäße der Gefäße“): Eigenes feines Kapillar- und Gefäßnetz zur Ernährung der dicken Wand großer Arterien und Venen.',
       'Vasa Vasorum Interna (VVI) entspringen direkt aus dem Arterienlumen und versorgen innere/mittlere Wandschichten.',
@@ -253,134 +253,179 @@ export const VASCULAR_SUMMARY_SECTIONS: SummarySection[] = [
     id: 'kreislauf-anastomosen',
     number: '01',
     title: 'Lungen- & Körperkreislauf und Gefäßschaltungen',
-    lead: 'Unser Herz-Kreislauf-System arbeitet als doppeltes Pump- und Leitungssystem mit klar definierten Flussrichtungen und Sicherheits-Umgehungen (Folien 1 & 2).',
+    lead: 'Unser Herz-Kreislauf-System arbeitet als doppeltes Pump- und Leitungssystem mit klar definierten Flussrichtungen sowie Pfortader- und Umgehungs-Schaltungen.',
+    images: [
+      {
+        url: '/src/assets/images/anatomy_vascular_hero_1797083167166.jpg',
+        alt: 'Darstellung von Lungen- und Körperkreislauf, Herzquerschnitt, Venenklappe und Kapillarbett',
+        caption:
+          'Doppeltes Kreislaufsystem: Kleiner Lungenkreislauf zur Sauerstoffaufnahme und großer Körperkreislauf zur Organversorgung.',
+      },
+    ],
     keyPoints: [
       {
         term: 'Lungenkreislauf (kleiner Kreislauf)',
         detail:
-          'Startet in der rechten Herzkammer: sauerstoffarmes Blut fließt über die Lungenarterie (A. pulmonalis) ins Kapillargebiet der Lunge, nimmt O₂ auf und gelangt über die Lungenvene (V. pulmonalis) zurück in den linken Vorhof.',
+          'Startet in der rechten Herzkammer: sauerstoffarmes Blut fließt über die Lungenarterie (A. pulmonalis) ins Kapillargebiet der Lunge, nimmt O₂ auf (und gibt CO₂ ab) und gelangt über die Lungenvenen (Vv. pulmonales) in den linken Vorhof.',
       },
       {
         term: 'Körperkreislauf (großer Kreislauf)',
         detail:
-          'Startet in der linken Herzkammer: sauerstoffreiches Blut gelangt über die Aorta in die Kapillargebiete der oberen und unteren Körperhälfte und fließt über V. cava superior und inferior in den rechten Vorhof zurück.',
+          'Startet in der linken Herzkammer: sauerstoffreiches Blut gelangt über die Aorta in die Kapillargebiete der oberen und unteren Körperhälfte und fließt über V. cava superior und V. cava inferior in den rechten Vorhof zurück.',
       },
       {
         term: 'Bauprinzip vs. Pfortadersystem',
         detail:
-          'Im generellen Bauprinzip durchströmt Blut genau 1 Kapillargebiet (Arteriole → Kapillaren → Venole). Im Pfortadersystem sind dagegen 2 Kapillargebiete hintereinandergeschaltet.',
+          'Im generellen Bauprinzip durchströmt Blut genau 1 Kapillargebiet (Arteriole → Kapillaren → Venole). Im Pfortadersystem sind dagegen 2 Kapillargebiete hintereinandergeschaltet (z. B. Darmkapillaren → Pfortader → Leberkapillaren).',
       },
       {
         term: 'Arteriovenöse, arterielle & venöse Anastomosen',
         detail:
-          'Anastomosen sind Querverbindungen zwischen Gefäßen. Eine arteriovenöse Anastomose leitet Blut direkt von der Arteriole in die Venole (Umgehung des Kapillarbetts, z. B. Thermoregulation); arterielle und venöse Anastomosen sichern Umgehungskreisläufe.',
+          'Anastomosen sind natürliche Querverbindungen zwischen Gefäßen. Eine arteriovenöse Anastomose leitet Blut direkt von der Arteriole in die Venole (Umgehung des Kapillarbetts, z. B. zur Wärmeregulation); arterielle und venöse Anastomosen sichern Umgehungskreisläufe.',
       },
     ],
     examTip:
-      'Merksatz für den Test: Arterien fließen IMMER vom Herzen weg (egal ob O₂-arm in der Lungenarterie oder O₂-reich in der Aorta). Venen fließen IMMER zum Herzen hin!',
+      'Merksatz für den Test: Arterien führen Blut IMMER vom Herzen weg (egal ob O₂-arm in der A. pulmonalis oder O₂-reich in der Aorta). Venen führen Blut IMMER zum Herzen hin!',
   },
   {
     id: 'wandbau-arterie-vene',
     number: '02',
     title: 'Feinbau der Gefäßwand: Arterie vs. Vene',
-    lead: 'Arterien und Venen besitzen denselben dreischichtigen Grundaufbau, unterscheiden sich aber deutlich in Wanddicke und Klappenbesatz (Folie 3).',
+    lead: 'Arterien und Venen besitzen denselben dreischichtigen Grundaufbau, unterscheiden sich aber deutlich in der Dicke ihrer Muskelschicht und beim Klappenbesatz.',
+    images: [
+      {
+        url: '/src/assets/images/anatomy_vessel_layers_1797097881845.jpg',
+        alt: 'Anatomischer Schichtenvergleich zwischen Arterie links (dicke Tunica media) und Vene rechts (dünnere Media und Venenklappen)',
+        caption:
+          'Links: Arterie mit kräftiger Tunica media und engem, rundem Lumen. Rechts: Vene mit dünnerer Media, weiterem Lumen und segelförmigen Venenklappen in der Intima.',
+      },
+    ],
     keyPoints: [
       {
         term: 'Tunica interna (Intima)',
         detail:
-          'Innerste Schicht aus Endothel, lockerem Bindegewebe und Lamina elastica interna. Besonderheit der Vene: Die Intima stülpt sich zu segelförmigen Venenklappen vor.',
+          'Innerste Schicht aus Endothel (einschichtiges Plattenepithel), subendothelialem lockerem Bindegewebe und Lamina elastica interna. Besonderheit der Vene: Die Intima stülpt sich zu segelförmigen Venenklappen vor.',
       },
       {
         term: 'Tunica media (Media)',
         detail:
-          'Mittelschicht aus glatter Muskulatur und elastischen Fasern. Bei Arterien wegen des hohen Blutdrucks sehr mächtig ausgebildet, bei Venen deutlich dünner.',
+          'Mittelschicht aus glatter Muskulatur und elastischen Fasern. Bei Arterien wegen des deutlich höheren Blutdrucks sehr mächtig ausgebildet, bei Venen (Niederdrucksystem) viel dünner.',
       },
       {
         term: 'Tunica externa (Adventitia)',
         detail:
-          'Äußerste Bindegewebsschicht zur Verankerung im umliegenden Gewebe; beherbergt Begleitnerven und versorgende Wandgefäße (Vasa vasorum).',
+          'Äußerste Bindegewebsschicht zur Verankerung im umliegenden Gewebe; beherbergt Begleitnerven und bei großen Gefäßen eigene Wandgefäße (Vasa vasorum).',
       },
     ],
     examTip:
-      'Wenn auf einer Prüfungsabbildung zwischen Endothel und lockerem Bindegewebe eine segelförmige Klappe zu sehen ist, handelt es sich eindeutig um eine Vene.',
+      'Wenn im Wandquerschnitt eine segelförmige Klappe ins Gefäßlumen ragt oder die Tunica media im Vergleich zum großen Lumen dünn ist, handelt es sich eindeutig um eine Vene.',
   },
   {
     id: 'windkessel-muskelpumpe',
     number: '03',
     title: 'Windkesselfunktion & Venenklappen-Muskelpumpe',
-    lead: 'Elastische Arterien glätten den pulsatilen Auswurf des Herzens, während Skelettmuskeln und Venenklappen den venösen Rückstrom sichern (Folien 4–6).',
+    lead: 'Elastische Arterien glätten den stoßweisen Auswurf des Herzens zu einem gleichmäßigen Fluss, während Skelettmuskeln und Venenklappen den Rücktransport zum Herzen sichern.',
+    images: [
+      {
+        url: '/src/assets/images/anatomy_windkessel_muscle_pump_1797097881752.jpg',
+        alt: 'Links Windkesselfunktion der Aorta in Systole und Diastole; rechts Muskelpumpe zwischen Skelettmuskeln an einer Beinvene',
+        caption:
+          'Links: Elastische Dehnung (Systole) und Rückstellung (Diastole) der Aorta. Rechts: Skelettmuskel-Kontraktion presst Blut durch die obere geöffnete Venenklappe herzwärts.',
+      },
+    ],
+    visualWidget: 'vascular_mechanisms',
     keyPoints: [
       {
         term: 'Windkesselfunktion der Arterien',
         detail:
-          'In der Systole dehnt das ausgeworfene Blut die elastische Aortenwand (Druckspeicher). In der Diastole verhindert die geschlossene Aortenklappe den Rückstrom und die elastische Rückstellkraft der Gefäßwand schiebt das Blut kontinuierlich weiter.',
+          'In der Systole dehnt das ausgeworfene Blut die elastische Aortenwand (Druckspeicher). In der Diastole verhindert die geschlossene Aortenklappe den Rückstrom und die elastische Rückstellkraft schiebt das Blut kontinuierlich weiter.',
       },
       {
         term: 'Muskelpumpe in 3 Phasen',
         detail:
-          '1. Vor Kontraktion strömt Blut ein. 2. Bei Muskelkontraktion steigt der Venendruck → obere Klappe öffnet, untere schließt → Blut steigt herzwärts. 3. Bei Entspannung schließt die obere Klappe gegen Rückfluss, während die untere öffnet.',
+          '1. Vor Kontraktion strömt Blut von unten ein. 2. Bei Muskelkontraktion steigt der Druck → obere Klappe öffnet, untere schließt → Blut steigt herzwärts. 3. Bei Entspannung schließt die obere Klappe gegen Rückfluss, die untere öffnet zum Nachfüllen.',
       },
       {
         term: 'Klappeninsuffizienz & Schwere Varikosis',
         detail:
-          'Sinkt die Wandspannung (↓), weitet sich die Vene und die Klappen schließen nicht mehr dicht (Klappeninsuffizienz mit Reflux). Bei schwerer Varikosis (Krampfadern) kommt es zu ausgeprägten Aussackungen und venösem Blutstau.',
+          'Sinkt die Venenwandspannung (↓) und weitet sich das Gefäß, schließen die Klappensegel nicht mehr dicht (Klappeninsuffizienz mit Reflux). Bei schwerer Varikosis (Krampfadern) entstehen dauerhafte Aussackungen und venöser Blutstau.',
       },
     ],
     examTip:
-      'Erkläre bei der Windkesselfunktion immer beide Herzphasen (Systole = Dehnung/Speicherung; Diastole = elastisches Zusammenziehen → kontinuierlicher Fluss).',
+      'Erkläre bei der Windkesselfunktion immer beide Herzphasen: Systole = elastische Dehnung und Druckspeicherung; Diastole = geschlossene Aortenklappe + elastisches Zusammenziehen für kontinuierlichen Fluss.',
   },
   {
     id: 'kapillarbett-typen',
     number: '04',
-    title: 'Mikrogefäße & Die 3 Kapillartypen',
-    lead: 'Kapillaren bilden das Austausch-Interface zwischen Blut und Gewebe — je nach Organ sind Endothel und Basalmembran unterschiedlich durchlässig (Folien 7 & 8).',
+    title: 'Mikrozirkulation & Die 3 Kapillartypen',
+    lead: 'Kapillaren bilden die eigentliche Austauschzone zwischen Blut und Gewebe — je nach Organ sind Endothel und Basalmembran unterschiedlich stark durchlässig.',
+    images: [
+      {
+        url: '/src/assets/images/anatomy_capillary_types_v2_1797097902189.jpg',
+        alt: 'Querschnitte der 3 Kapillartypen: kontinuierlich links, fenestriert mittig, diskontinuierlich mit Lücken rechts',
+        caption:
+          'Die 3 Kapillartypen im Querschnitt: Kontinuierlich (geschlossenes Endothel & dichte Basalmembran), Fenestriert (Poren im Endothel, dichte Basalmembran) und Diskontinuierlich (Lücken in Endothel & Basalmembran).',
+      },
+    ],
+    visualWidget: 'vascular_capillaries',
     keyPoints: [
       {
         term: 'Kapillarbett: Arteriole → Kapillaren → Venole',
         detail:
-          'Glatte Gefäßmuskelzellen um die Arteriole steuern den Einstrom. Endothelzellen bilden das dünne Gefäßrohr; außen anliegende Perizyten stützen das Kapillarbett.',
+          'Glatte Gefäßmuskelzellen um die Arteriole steuern den Zufluss und Gefäßwiderstand. Endothelzellen bilden das dünne Austauschrohr; außen anliegende Perizyten stützen das Kapillarbett und regulieren die Durchlässigkeit.',
       },
       {
-        term: 'A · Kontinuierlicher Typ',
+        term: 'Typ A · Kontinuierliche Kapillare',
         detail:
-          'Geschlossenes Endothel (tight & adherens junctions), nur schmale Interzellularspalte und eine komplett durchgehende Basalmembran — z. B. in Skelettmuskel, Lunge und Blut-Hirn-Schranke.',
+          'Geschlossenes Endothel (Tight & Adherens Junctions), nur schmale Interzellularspalte und eine komplett durchgehende Basalmembran — z. B. in Skelett-/Herzmuskel, Lunge und Blut-Hirn-Schranke.',
       },
       {
-        term: 'B · Fenestrierter Typ',
+        term: 'Typ B · Fenestrierte Kapillare',
         detail:
-          'Durchgehende Basalmembran, aber Endothelzellen mit zahlreichen Poren (Fenestrae) für raschen Stoff- und Flüssigkeitsaustausch — z. B. in Niere, Darmzotten und Hormondrüsen.',
+          'Durchgehende Basalmembran, aber Endothelzellen mit Poren (Fenestrae) für raschen Wasser- und Kleinmolekül-Austausch — z. B. in Nierenglomeruli, Darmschleimhaut und endokrinen Drüsen.',
       },
       {
-        term: 'C · Diskontinuierlicher Typ (Sinusoide)',
+        term: 'Typ C · Diskontinuierliche Kapillare (Sinusoid)',
         detail:
-          'Sowohl das Endothel (große inter- und intrazelluläre Lücken / breiter Spalt) als auch die Basalmembran sind lückenhaft — z. B. in Leber, Milz und rotem Knochenmark.',
+          'Sowohl das Endothel (große inter- und intrazelluläre Lücken) als auch die Basalmembran sind lückenhaft — lässt selbst große Plasmaproteine und Blutzellen passieren (z. B. Leber, Milz, rotes Knochenmark).',
       },
     ],
     examTip:
-      'Unterscheide sicher zwischen „Fenestrae + durchgehende Basalmembran“ (B) und „lückenhafte Basalmembran + große Lücken“ (C)!',
+      'Unterscheide sicher zwischen „Endothelporen + durchgehende Basalmembran“ (Typ B, fenestriert) und „lückenhafte Basalmembran + große Endothel-Lücken“ (Typ C, diskontinuierlich)!',
   },
   {
     id: 'vasa-vasorum',
     number: '05',
     title: 'Eigenversorgung dicker Gefäßwände: Vasa Vasorum',
-    lead: 'Große Arterien und Venen besitzen so dicke Wände, dass die äußeren Zellschichten nicht mehr allein durch Diffusion aus dem Lumen versorgt werden können (Folie 9).',
+    lead: 'Große Arterien und Venen besitzen so dicke Wandschichten, dass die äußere Media und Adventitia nicht mehr allein durch Diffusion aus dem Hauptlumen versorgt werden können.',
+    images: [
+      {
+        url: '/src/assets/images/anatomy_vasa_vasorum_1797097883346.jpg',
+        alt: 'Längsschnitt einer großen Arterie mit Vasa vasorum in der Gefäßwand und Abfluss in eine blaue Begleitvene',
+        caption:
+          'Eigenversorgung großer Gefäßwände: Vasa Vasorum Interna (vom Arterienlumen), Vasa Vasorum Externa (von außen) und venöser Abfluss über Venous Vasa Vasorum in die Begleitvene.',
+      },
+    ],
+    visualWidget: 'vascular_matrix',
     keyPoints: [
       {
         term: 'Vasa Vasorum Interna (VVI)',
         detail:
-          'Feine Versorgungsgefäße, die direkt vom Arterienlumen („Artery Lumen“) in die dicke Gefäßwand („Wall“) abzweigen.',
+          'Feine Versorgungsgefäße, die direkt aus dem Hauptlumen der Arterie in die inneren und mittleren Schichten der Gefäßwand abzweigen.',
       },
       {
         term: 'Vasa Vasorum Externa (VVE)',
         detail:
-          'Gefäßäste, die von außen an das große Gefäß herantreten und Adventitia sowie äußere Media mit Nährstoffen und Sauerstoff versorgen.',
+          'Gefäßäste, die von außen an das große Gefäß herantreten und Tunica externa sowie äußere Tunica media mit Sauerstoff und Nährstoffen versorgen.',
       },
       {
         term: 'Venous Vasa Vasorum (VVV)',
         detail:
-          'Sammeln das verbrauchte Blut aus den Kapillaren der Gefäßwand und leiten es in eine benachbarte Vene („Vein“) ab.',
+          'Sammeln das verbrauchte, sauerstoffarme Blut aus dem Kapillarnetz der Gefäßwand und leiten es in eine benachbarte Begleitvene ab.',
       },
     ],
+    examTip:
+      '„Vasa vasorum“ heißt wörtlich „Gefäße der Gefäße“ — merke dir alle drei Richtungen: VVI (innen vom Lumen), VVE (von außen in die Wand) und VVV (Abfluss in Begleitvene).',
   },
 ];
 
@@ -1264,14 +1309,14 @@ export const VASCULAR_LEARNING_UNIT: LearningUnitContent = {
   unitCode: 'Lerneinheit 03 · Anatomie',
   summaryKind: 'vascular',
   summaryTitle: 'Gefäßsystem & Feinbau der Blutgefäße',
-  summaryBadge: 'Prüfungs-Synthese · Alle 9 PowerPoint-Folien',
+  summaryBadge: 'Lernzusammenfassung · 5 Kapitel',
   heroImageUrl: '/src/assets/images/anatomy_vascular_hero_1797083167166.jpg',
   heroImageAlt:
     'Anatomische Illustration des menschlichen Gefäßsystems mit Herzquerschnitt, Arterie, Vene mit Klappe und Kapillarnetz',
   quickTileSummarySubtitle: 'Kreislauf, Windkessel & 3 Kapillartypen',
-  audioUrl: '',
-  audioTitle: 'Lerneinheit 3 · Gefäßsystem (Audio folgt durch Admin-Upload)',
-  audioDurationLabel: 'Upload bereit',
+  audioUrl: '/assets/aistudio/Thialer_Gefaesse.mp3',
+  audioTitle: 'Thialer Audio-Erklärung: Gefäßsystem & Feinbau der Blutgefäße',
+  audioDurationLabel: '43:36',
   audioChapters: [
     {
       timeSec: 0,
@@ -1279,42 +1324,42 @@ export const VASCULAR_LEARNING_UNIT: LearningUnitContent = {
       description: 'Kleiner & großer Kreislauf, Herzkammern, Aorta, Hohlvenen & Lungengefäße.',
     },
     {
-      timeSec: 95,
+      timeSec: 285,
       label: '02 · Blutgefäße, Pfortader & Anastomosen (Folie 2)',
       description: '1 vs. 2 Kapillargebiete sowie arteriovenöse, arterielle und venöse Anastomosen.',
     },
     {
-      timeSec: 195,
+      timeSec: 580,
       label: '03 · Feinbau: Arterie vs. Vene (Folie 3)',
       description: 'Tunica interna (Intima), Tunica media (Media) und Tunica externa (Adventitia).',
     },
     {
-      timeSec: 300,
+      timeSec: 870,
       label: '04 · Arterie & Windkesselfunktion (Folie 4)',
       description: 'Systolische Dehnung, diastolische Rückstellung & gleichmäßiger Blutstrom.',
     },
     {
-      timeSec: 410,
+      timeSec: 1160,
       label: '05 · Vene, Venenklappen & Muskelpumpe (Folie 5)',
       description: 'Alle 3 Phasen des venösen Rückstroms durch Skelettmuskulatur und Klappen.',
     },
     {
-      timeSec: 515,
+      timeSec: 1455,
       label: '06 · Gesunde Klappen, Insuffizienz & Varikosis (Folie 6)',
       description: 'Wandspannung ↓, Reflux und Entwicklung von Krampfadern.',
     },
     {
-      timeSec: 620,
+      timeSec: 1745,
       label: '07 · Kapillarbett, Endothel & Perizyten (Folie 7)',
       description: 'Blutstrom von Arteriole über Kapillaren zu Venole & beteiligte Zellen.',
     },
     {
-      timeSec: 725,
+      timeSec: 2040,
       label: '08 · Die 3 Kapillartypen A, B, C (Folie 8)',
       description: 'Kontinuierlich, fenestriert und diskontinuierlich im direkten Vergleich.',
     },
     {
-      timeSec: 840,
+      timeSec: 2325,
       label: '09 · Gefäßwand-Versorgung: Vasa Vasorum (Folie 9)',
       description: 'Vasa Vasorum Interna (VVI), Externa (VVE) & Venous Vasa Vasorum (VVV).',
     },
@@ -1322,16 +1367,16 @@ export const VASCULAR_LEARNING_UNIT: LearningUnitContent = {
   videoUrl: 'https://www.youtube.com/watch?v=7vKPToC-oeY',
   videoTitle: 'Animation: Windkesselfunktion der Arterien (Folie 4)',
   videoNote:
-    'Die Original-Animation aus Folie 4 („Windkesselfunktion“) ist hier direkt eingebettet — zusätzlich stehen dir alle 9 PowerPoint-Folien und der Admin-Audio-Upload zur Verfügung.',
+    'Die komplette Thialer-Audio-Erklärung (43:36 Min.), alle 9 Unterrichtsfolien sowie die Original-Animation aus Folie 4 („Windkesselfunktion“) stehen hier direkt bereit.',
   slides: VASCULAR_SLIDES,
   mindmapExternalUrl: 'https://notebooklm.link.google/vawem59nnNoO',
   mindmapExternalLabel: 'Mindmap in NotebookLM öffnen',
   mindmapRoot: VASCULAR_MINDMAP,
   summaryIntro:
-    'In dieser Einheit lernst du alles über das menschliche Gefäßsystem: vom großen und kleinen Blutkreislauf über Pfortader und Anastomosen bis hin zum 3-Schichten-Wandbau, Windkesselfunktion, Muskelpumpe, den 3 Kapillartypen und der Gefäßwandversorgung durch Vasa vasorum.',
+    'In dieser Einheit lernst du das menschliche Gefäßsystem in 5 logisch geordneten Kapiteln: vom großen und kleinen Blutkreislauf über den 3-Schichten-Wandbau, Windkesselfunktion und Muskelpumpe bis zu den 3 Kapillartypen und den Vasa vasorum.',
   summarySections: VASCULAR_SUMMARY_SECTIONS,
   flashcardDecks: VASCULAR_FLASHCARD_DECKS,
   practiceTests: [VARIANT_A, VARIANT_B, VARIANT_C],
   sourceNote:
-    'Vollständige Prüfungsaufbereitung auf Basis aller 9 Original-PowerPoint-Folien (Gefäßsystem · Georg Thieme Verlag, Quizlet Windkesselfunktion, Physiologie des Venensystems, Karl Vetter, Refubium, Wikipedia & Anatomy Vasa Vasorum).',
+    'Fachlich geprüfte Lernzusammenfassung der Lerneinheit „Gefäßsystem & Feinbau der Blutgefäße“ (Klasse 3BT1 · Anatomie).',
 };

@@ -11,6 +11,7 @@ import {
 } from '../utils/validation';
 import { BrandLogo } from './BrandLogo';
 import { MascotAvatar } from './MascotAvatar';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 
 export type AuthMode = 'login' | 'register' | 'reset' | 'admin';
 
@@ -155,6 +156,10 @@ export function LoginView({
 
   return (
     <div className="min-h-screen flex items-center justify-center px-5 py-16 relative">
+      <div className="fixed top-4 left-4 z-40">
+        <PWAInstallButton />
+      </div>
+
       <button
         type="button"
         id="mascot-login-btn"
@@ -450,6 +455,7 @@ export function LoginView({
           </div>
         )}
       </div>
+      <OfflineIndicator />
     </div>
   );
 }

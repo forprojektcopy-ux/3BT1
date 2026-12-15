@@ -23,7 +23,7 @@
         },
         "titleGlow": {
           "type": "string",
-          "enum": ["", "glow-cyber", "glow-gold", "glow-holo", "glow-plasma", "glow-vip"]
+          "enum": ["", "glow-cyber", "glow-gold", "glow-holo", "glow-plasma", "glow-vip", "glow-royal-ruby", "glow-cyber-creator"]
         },
         "avatarMode": {
           "type": "string",
@@ -134,6 +134,9 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 200
+        },
+        "dashboardTourSeen": {
+          "type": "boolean"
         },
         "createdAt": {
           "type": "string",
@@ -407,7 +410,7 @@
         },
         "authorTitleGlow": {
           "type": "string",
-          "enum": ["", "glow-cyber", "glow-gold", "glow-holo", "glow-plasma", "glow-vip"]
+          "enum": ["", "glow-cyber", "glow-gold", "glow-holo", "glow-plasma", "glow-vip", "glow-royal-ruby", "glow-cyber-creator"]
         },
         "authorIsAdmin": {
           "type": "boolean"
@@ -467,6 +470,230 @@
         "text",
         "createdAt"
       ]
+    },
+    "GameLeaderboardEntry": {
+      "title": "GameLeaderboardEntry",
+      "description": "Best Bio-Flug score record per user and game category for the class leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "enum": [
+            "all",
+            "anatomie-knochen-1",
+            "anatomie-bindegewebe-2",
+            "anatomie-gefaesssystem-3",
+            "anatomie-herz-4",
+            "physik-schwingungen-1"
+          ]
+        },
+        "bestScore": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "titleText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "titleGlow": {
+          "type": "string",
+          "enum": ["", "glow-cyber", "glow-gold", "glow-holo", "glow-plasma", "glow-vip", "glow-royal-ruby", "glow-cyber-creator"]
+        },
+        "isAdmin": {
+          "type": "boolean"
+        },
+        "avatarMode": {
+          "type": "string",
+          "enum": ["custom", "portrait"]
+        },
+        "avatarOutfit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatarHair": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatarEyes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatarMouth": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "avatarPortraitId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "categoryId",
+        "bestScore",
+        "username",
+        "titleText",
+        "titleGlow",
+        "isAdmin",
+        "avatarMode",
+        "avatarOutfit",
+        "avatarHair",
+        "avatarEyes",
+        "avatarMouth",
+        "avatarPortraitId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentNote": {
+      "title": "StudentNote",
+      "description": "Student Mitschrift notebook metadata belonging to a verified user and a school subject, readable by the owner or Admins.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "subject": {
+          "type": "string",
+          "enum": [
+            "anatomie",
+            "biologie",
+            "org_chemie",
+            "ana_chemie",
+            "italienisch",
+            "deutsch",
+            "geschichte",
+            "englisch",
+            "mathematik",
+            "physik",
+            "religion"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "subject",
+        "title",
+        "pageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentNotePage": {
+      "title": "StudentNotePage",
+      "description": "Individual writable page of a student Mitschrift containing paper template, optional compressed background/PPTX slide image, strokes, text boxes, and image layers.",
+      "type": "object",
+      "properties": {
+        "pageNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "template": {
+          "type": "string",
+          "enum": ["lined", "grid", "dotted", "blank"]
+        },
+        "aspectRatio": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 3.0
+        },
+        "backgroundDataUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 260000
+        },
+        "strokes": {
+          "type": "array",
+          "description": "Bounded list (max 450) of pen, marker, or shape strokes."
+        },
+        "textBoxes": {
+          "type": "array",
+          "description": "Bounded list (max 60) of text notes placed on the page."
+        },
+        "images": {
+          "type": "array",
+          "description": "Bounded list (max 6) of compressed image overlays placed on the page."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pageNumber",
+        "title",
+        "template",
+        "aspectRatio",
+        "backgroundDataUrl",
+        "strokes",
+        "textBoxes",
+        "images",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -497,6 +724,18 @@
     "/chatMessages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Shared real-time class chat messages for verified signed-in users."
+    },
+    "/gameLeaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/GameLeaderboardEntry" },
+      "description": "Per-category Bio-Flug high-score records for verified signed-in class members."
+    },
+    "/studentNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudentNote" },
+      "description": "Student handwritten & imported Mitschriften organized per subject, readable by owner and Admins."
+    },
+    "/studentNotes/{noteId}/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/StudentNotePage" },
+      "description": "Multi-page annotations, PPTX slide backgrounds, images, and strokes belonging to a StudentNote."
     }
   }
 }

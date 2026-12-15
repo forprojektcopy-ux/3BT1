@@ -27,14 +27,23 @@ import type {
   AvatarConfig,
   ChatMessage,
   DonationItem,
+  GameLeaderboardCategoryId,
+  GameLeaderboardEntry,
   GlowStyleId,
+  MitschriftPage,
   ModerationStatus,
   PublicProfile,
+  StudentNoteDoc,
   SubjectId,
   TestItem,
   UserPrivate,
   UserSanctionInfo,
 } from '../types';
+import { clampNoteTitle, clampPagesForStorage } from '../utils/mitschriftStore';
+import {
+  buildLeaderboardEntryDocId,
+  sortLeaderboardEntries,
+} from '../game/gameLeaderboard';
 import {
   readLocalProgressSnapshot,
   mergeProgressSnapshots,
@@ -101,6 +110,7 @@ export async function ensureUserProfile(
   profile: PublicProfile;
   sanction: UserSanctionInfo;
   isNewAccount: boolean;
+  dashboardTourSeen: boolean;
 }> {
   const profileRef = doc(db, 'publicProfiles', user.uid);
   const privateRef = doc(db, 'userPrivate', user.uid);
@@ -120,6 +130,7 @@ export async function ensureUserProfile(
     timeoutUntilMs: null,
     reason: '',
   };
+  let dashboardTourSeen = false;
 
   try {
     const privSnap = await getDoc(privateRef);
@@ -137,11 +148,13 @@ export async function ensureUserProfile(
         moderationStatus: 'active',
         timeoutUntilMs: 0,
         moderationReason: '',
+        dashboardTourSeen: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       const privData = privSnap.data() as Partial<UserPrivate>;
+      dashboardTourSeen = Boolean(privData.dashboardTourSeen);
       sanction = evaluateUserSanction(
         privData.moderationStatus,
         privData.timeoutUntilMs ?? null,
@@ -207,7 +220,12 @@ export async function ensureUserProfile(
       }
     }
 
-    return { profile: existingProfile, sanction, isNewAccount: false };
+    return {
+      profile: existingProfile,
+      sanction,
+      isNewAccount: false,
+      dashboardTourSeen,
+    };
   }
 
   const username = (
@@ -241,7 +259,12 @@ export async function ensureUserProfile(
     handleFirestoreError(error, OperationType.CREATE, `publicProfiles/${user.uid}`);
   }
 
-  return { profile: newProfile, sanction, isNewAccount: true };
+  return {
+    profile: newProfile,
+    sanction,
+    isNewAccount: true,
+    dashboardTourSeen,
+  };
 }
 
 export async function updateOwnProfile(
@@ -416,6 +439,17 @@ export async function recordActiveDuration(
     });
   } catch (err) {
     console.warn('Nutzungsdauer konnte nicht gespeichert werden:', err);
+  }
+}
+
+export async function markDashboardTourSeen(uid: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'userPrivate', uid), {
+      dashboardTourSeen: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Tutorial-Status konnte nicht gespeichert werden:', err);
   }
 }
 
@@ -736,4 +770,264 @@ export async function deleteClassChatMessage(messageId: string): Promise<void> {
   }
 }
 
+export async function fetchGameLeaderboard(
+  categoryId: GameLeaderboardCategoryId
+): Promise<GameLeaderboardEntry[]> {
+  const path = 'gameLeaderboard';
+  try {
+    const q = query(
+      collection(db, path),
+      where('categoryId', '==', categoryId),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const entries: GameLeaderboardEntry[] = snap.docs.map((d) => {
+      const data = d.data() as Omit<GameLeaderboardEntry, 'id' | 'updatedAtMs'>;
+      return {
+        id: d.id,
+        ...data,
+        updatedAtMs: getMillis(data.updatedAt) || getMillis(data.createdAt),
+      };
+    });
+    return sortLeaderboardEntries(entries);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function upsertGameLeaderboardEntry(input: {
+  profile: PublicProfile;
+  isAdmin: boolean;
+  categoryId: GameLeaderboardCategoryId;
+  bestScore: number;
+}): Promise<void> {
+  const entryId = buildLeaderboardEntryDocId(input.profile.uid, input.categoryId);
+  const path = `gameLeaderboard/${entryId}`;
+  const safeScore = Math.max(
+    1,
+    Math.min(1_000_000, Math.floor(Number(input.bestScore) || 0))
+  );
+
+  const cleanName = (input.profile.username.trim() || 'Schüler').slice(
+    0,
+    BLUEPRINT_LIMITS.USERNAME_MAX
+  );
+  const cleanTitle = (input.profile.titleText || '').slice(
+    0,
+    BLUEPRINT_LIMITS.TITLE_TEXT_MAX
+  );
+  const useAdminPortrait =
+    Boolean(input.isAdmin) &&
+    input.profile.avatarMode === 'portrait' &&
+    input.profile.avatarPortraitId === ADMIN_PORTRAIT_ID;
+
+  const docRef = doc(db, 'gameLeaderboard', entryId);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    const sharedPayload = {
+      bestScore: existingSnap.exists()
+        ? Math.max(
+            safeScore,
+            Math.floor(Number((existingSnap.data() as { bestScore?: number }).bestScore) || 0)
+          )
+        : safeScore,
+      username: cleanName,
+      titleText: cleanTitle,
+      titleGlow: (cleanTitle ? input.profile.titleGlow || '' : '') as GlowStyleId,
+      isAdmin: Boolean(input.isAdmin),
+      avatarMode: useAdminPortrait ? 'portrait' : 'custom',
+      avatarOutfit: (input.profile.avatarOutfit || DEFAULT_AVATAR.avatarOutfit).slice(0, 32),
+      avatarHair: (input.profile.avatarHair || DEFAULT_AVATAR.avatarHair).slice(0, 32),
+      avatarEyes: (input.profile.avatarEyes || DEFAULT_AVATAR.avatarEyes).slice(0, 32),
+      avatarMouth: (input.profile.avatarMouth || DEFAULT_AVATAR.avatarMouth).slice(0, 32),
+      avatarPortraitId: useAdminPortrait ? ADMIN_PORTRAIT_ID : 'portrait_smile',
+      updatedAt: serverTimestamp(),
+    };
+
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, sharedPayload);
+    } else {
+      await setDoc(docRef, {
+        uid: input.profile.uid,
+        categoryId: input.categoryId,
+        ...sharedPayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchOwnStudentNotes(uid: string): Promise<StudentNoteDoc[]> {
+  const path = 'studentNotes';
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerUid', '==', uid),
+      limit(80)
+    );
+    const snap = await getDocs(q);
+    const items: StudentNoteDoc[] = snap.docs.map((d) => {
+      const data = d.data() as Omit<StudentNoteDoc, 'id' | 'updatedAtMs'>;
+      return {
+        id: d.id,
+        ...data,
+        updatedAtMs: getMillis(data.updatedAt) || getMillis(data.createdAt),
+      };
+    });
+    items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllStudentNotesForAdmin(): Promise<StudentNoteDoc[]> {
+  const path = 'studentNotes';
+  try {
+    const q = query(collection(db, path), limit(200));
+    const snap = await getDocs(q);
+    const items: StudentNoteDoc[] = snap.docs.map((d) => {
+      const data = d.data() as Omit<StudentNoteDoc, 'id' | 'updatedAtMs'>;
+      return {
+        id: d.id,
+        ...data,
+        updatedAtMs: getMillis(data.updatedAt) || getMillis(data.createdAt),
+      };
+    });
+    items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchStudentNotePages(noteId: string): Promise<MitschriftPage[]> {
+  const path = `studentNotes/${noteId}/pages`;
+  try {
+    const q = query(collection(db, path), limit(BLUEPRINT_LIMITS.NOTE_PAGES_MAX));
+    const snap = await getDocs(q);
+    const pages: MitschriftPage[] = snap.docs.map((d) => {
+      const data = d.data() as Partial<MitschriftPage> & { backgroundDataUrl?: string };
+      return {
+        pageNumber: Number(data.pageNumber) || 1,
+        title: String(data.title || 'Seite 1'),
+        template: data.template || 'lined',
+        aspectRatio: Number(data.aspectRatio) || 1.414,
+        backgroundDataUrl:
+          typeof data.backgroundDataUrl === 'string' && data.backgroundDataUrl.length > 0
+            ? data.backgroundDataUrl
+            : null,
+        strokes: Array.isArray(data.strokes) ? data.strokes : [],
+        textBoxes: Array.isArray(data.textBoxes) ? data.textBoxes : [],
+        images: Array.isArray(data.images) ? data.images : [],
+      };
+    });
+    pages.sort((a, b) => a.pageNumber - b.pageNumber);
+    return pages;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveStudentNoteWithPages(input: {
+  noteId: string;
+  ownerUid: string;
+  ownerName: string;
+  subject: SubjectId;
+  title: string;
+  pages: MitschriftPage[];
+}): Promise<StudentNoteDoc> {
+  const notePath = `studentNotes/${input.noteId}`;
+  const noteRef = doc(db, 'studentNotes', input.noteId);
+  const clampedPages = clampPagesForStorage(input.pages);
+  const pageCount = Math.max(1, clampedPages.length);
+  const cleanTitle = clampNoteTitle(input.title, 'Mitschrift');
+  const cleanOwnerName = (input.ownerName.trim() || 'Schüler').slice(0, 32);
+
+  try {
+    const existingSnap = await getDoc(noteRef);
+    if (existingSnap.exists()) {
+      await updateDoc(noteRef, {
+        title: cleanTitle,
+        ownerName: cleanOwnerName,
+        pageCount,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(noteRef, {
+        ownerUid: input.ownerUid,
+        ownerName: cleanOwnerName,
+        subject: input.subject,
+        title: cleanTitle,
+        pageCount,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Read existing page docs so removed pages are cleaned up properly
+    const existingPagesSnap = await getDocs(
+      query(collection(db, `${notePath}/pages`), limit(BLUEPRINT_LIMITS.NOTE_PAGES_MAX))
+    );
+    const desiredIds = new Set(clampedPages.map((p) => `p_${p.pageNumber}`));
+
+    await Promise.all([
+      ...clampedPages.map(async (page) => {
+        const pageDocId = `p_${page.pageNumber}`;
+        const pageRef = doc(db, `${notePath}/pages`, pageDocId);
+        const existingPage = existingPagesSnap.docs.find((d) => d.id === pageDocId);
+        const pagePayload = {
+          pageNumber: page.pageNumber,
+          title: page.title,
+          template: page.template,
+          aspectRatio: page.aspectRatio,
+          backgroundDataUrl: page.backgroundDataUrl || '',
+          strokes: page.strokes,
+          textBoxes: page.textBoxes,
+          images: page.images,
+          updatedAt: serverTimestamp(),
+        };
+        if (existingPage) {
+          await updateDoc(pageRef, pagePayload);
+        } else {
+          await setDoc(pageRef, {
+            ...pagePayload,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }),
+      ...existingPagesSnap.docs
+        .filter((d) => !desiredIds.has(d.id))
+        .map((d) => deleteDoc(d.ref)),
+    ]);
+
+    return {
+      id: input.noteId,
+      ownerUid: input.ownerUid,
+      ownerName: cleanOwnerName,
+      subject: input.subject,
+      title: cleanTitle,
+      pageCount,
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, notePath);
+  }
+}
+
+export async function deleteStudentNote(noteId: string): Promise<void> {
+  const notePath = `studentNotes/${noteId}`;
+  try {
+    const pagesSnap = await getDocs(
+      query(collection(db, `${notePath}/pages`), limit(BLUEPRINT_LIMITS.NOTE_PAGES_MAX))
+    );
+    await Promise.all(pagesSnap.docs.map((d) => deleteDoc(d.ref)));
+    await deleteDoc(doc(db, 'studentNotes', noteId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, notePath);
+  }
+}
 

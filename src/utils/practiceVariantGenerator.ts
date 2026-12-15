@@ -42,6 +42,53 @@ export function createRandomizedVariantFromPool(
     baseVariants.flatMap((v) => v.diagramTasks)
   );
 
+  const isOpenSectionsOnly =
+    pool.some((v) => v.mode === 'open_sections') ||
+    (allSingle.length === 0 &&
+      allMulti.length === 0 &&
+      allDiagrams.length === 0 &&
+      allOpen.some((q) => Boolean(q.section)));
+
+  if (isOpenSectionsOnly) {
+    const bySection = (sec: 'rechnungen' | 'theorie' | 'beispiele') =>
+      allOpen.filter((q) => q.section === sec);
+
+    const pickFromSection = (
+      items: OpenQuestion[],
+      limit: number,
+      offset: number
+    ): OpenQuestion[] => {
+      if (seedNumber <= 1) {
+        const picked = items.filter((_, idx) => idx % 2 === offset);
+        if (picked.length >= limit) return picked.slice(0, limit);
+        const usedIds = new Set(picked.map((p) => p.id));
+        const fill = items.filter((i) => !usedIds.has(i.id));
+        return [...picked, ...fill].slice(0, limit);
+      }
+      return shuffleItems(items, rng).slice(0, limit);
+    };
+
+    const mixRechnungen = pickFromSection(bySection('rechnungen'), 5, 0);
+    const mixTheorie = pickFromSection(bySection('theorie'), 5, 1);
+    const mixBeispiele = pickFromSection(bySection('beispiele'), 4, 0);
+
+    return {
+      id: seedNumber <= 1 ? 'variante-c' : `variante-mix-${seedNumber}`,
+      mode: 'open_sections',
+      title:
+        seedNumber <= 1
+          ? 'Probetest C: Generalprobe (Rechnungen, Theorie & Beispiele)'
+          : `Probetest Mix #${seedNumber}: Rechnungen, Theorie & Beispiele`,
+      subtitle:
+        'Reine Freitext-Prüfung in 3 Sektionen: Rechnungen, Theoriefragen & Alltagsbeispiele mit Musterlösung',
+      estimatedMinutes: 25,
+      singleChoice: [],
+      multipleAnswer: [],
+      openQuestions: [...mixRechnungen, ...mixTheorie, ...mixBeispiele],
+      diagramTasks: [],
+    };
+  }
+
   const singleLimit = Math.min(10, allSingle.length);
   const multiLimit = Math.min(10, allMulti.length);
   const openLimit = Math.min(4, allOpen.length);
@@ -66,6 +113,10 @@ export function createRandomizedVariantFromPool(
   const diagrams =
     allDiagrams.length <= 2
       ? allDiagrams
+      : allDiagrams.length >= 4
+      ? seedNumber <= 1
+        ? allDiagrams.slice(0, 4)
+        : shuffleItems(allDiagrams, rng).slice(0, 4)
       : seedNumber <= 1
       ? allDiagrams.slice(0, 3)
       : seedNumber % 2 === 0
@@ -79,7 +130,7 @@ export function createRandomizedVariantFromPool(
         ? `Probetest C: Große Generalprobe (${diagrams.length} Grafiken)`
         : `Probetest Mix #${seedNumber}: Frische Prüfungs-Kombination`,
     subtitle:
-      'Gemischte Prüfung aus Theorie, Fachbegriffen, Histologie & interaktiven Grafiken',
+      'Gemischte Prüfung aus Theorie, Rechnungen, Fachbegriffen & interaktiven Grafiken',
     estimatedMinutes: 22,
     singleChoice: mixSingle,
     multipleAnswer: mixMulti,

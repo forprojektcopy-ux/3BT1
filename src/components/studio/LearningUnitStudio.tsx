@@ -34,7 +34,10 @@ interface LearningUnitStudioProps {
   onLaunchGame?: (unitId: string) => void;
 }
 
-function buildStudioSteps(unit: NonNullable<TestItem['unit']>): {
+function buildStudioSteps(
+  unit: NonNullable<TestItem['unit']>,
+  isAdmin: boolean
+): {
   id: StudioStepId;
   number: string;
   label: string;
@@ -47,19 +50,47 @@ function buildStudioSteps(unit: NonNullable<TestItem['unit']>): {
       ? 'Interzellularsubstanz, Fett-, Knorpel- & Bindegewebs-Atlas'
       : unit.summaryKind === 'vascular'
       ? 'Kreislauf, Arterie vs. Vene, Windkessel, Muskelpumpe, 3 Kapillartypen & Vasa vasorum'
+      : unit.summaryKind === 'heart'
+      ? 'Herzwandschichten, 4 Höhlen, Herzklappen, Kreisläufe, Herzzyklus, Erregung & Koronargefäße'
+      : unit.summaryKind === 'physics_oscillations'
+      ? 'Grundgrößen, Sinuskurve, Feder-/Fadenpendel, Seilwelle & interaktive Labore'
+      : unit.summaryKind === 'math_trigonometry'
+      ? 'Einheitskreis, Graphen, Arcusfunktionen, Summensätze, Gleichungen & interaktive Labore'
       : 'Visuelle Anatomie, B-K-B/K-S-M-S-K & alle 5 Knochentypen';
-  return [
-    {
+
+  const hasSlidesOrMedia =
+    unit.slides.length > 0 || Boolean(unit.audioUrl) || Boolean(unit.videoUrl);
+  const includeMediaStep = !unit.hideMedia && (isAdmin || hasSlidesOrMedia);
+  const includeFlashcardsStep =
+    !unit.hideFlashcards && unit.flashcardDecks.length > 0;
+  const isOpenSectionPractice = unit.practiceTests.some(
+    (v) => v.mode === 'open_sections'
+  );
+
+  const rawSteps: {
+    id: StudioStepId;
+    label: string;
+    mobileLabel: string;
+    comfortNote: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [];
+
+  if (includeMediaStep) {
+    rawSteps.push({
       id: 'media',
-      number: '01',
-      label: 'Audio, Video & Folien',
-      mobileLabel: 'Audio & Video',
-      comfortNote: `Zuerst anhören & alle ${unit.slides.length} PowerPoint-Folien 1:1 ansehen`,
+      label: unit.slides.length > 0 ? 'Audio, Video & Folien' : 'Audio verwalten',
+      mobileLabel: unit.slides.length > 0 ? 'Audio & Video' : 'Audio',
+      comfortNote:
+        unit.slides.length > 0
+          ? `Zuerst anhören & alle ${unit.slides.length} PowerPoint-Folien 1:1 ansehen`
+          : 'Optionales Audio-Material für diese Lerneinheit verwalten',
       icon: Headphones,
-    },
+    });
+  }
+
+  rawSteps.push(
     {
       id: 'summary',
-      number: '02',
       label: 'Lernzusammenfassung',
       mobileLabel: 'Lernzusammenfassung',
       comfortNote: summaryComfortNote,
@@ -67,29 +98,39 @@ function buildStudioSteps(unit: NonNullable<TestItem['unit']>): {
     },
     {
       id: 'mindmap',
-      number: '03',
       label: 'Mindmap',
       mobileLabel: 'Mindmap',
-      comfortNote: 'Zusammenhänge vernetzen & in NotebookLM öffnen',
+      comfortNote: unit.mindmapExternalUrl
+        ? 'Zusammenhänge vernetzen & in NotebookLM öffnen'
+        : 'Alle Themenäste & Formeln interaktiv vernetzen',
       icon: Network,
-    },
-    {
+    }
+  );
+
+  if (includeFlashcardsStep) {
+    rawSteps.push({
       id: 'flashcards',
-      number: '04',
       label: 'Karteikarten',
       mobileLabel: 'Karteikarten',
       comfortNote: 'Grün (Leicht) · Orange (Mittel) · Rot (Schwer)',
       icon: Layers,
-    },
-    {
-      id: 'practice',
-      number: '05',
-      label: 'Probetests & Note',
-      mobileLabel: 'Probetests',
-      comfortNote: 'Mehrere Varianten + Maskottchen-Notenauswertung',
-      icon: ClipboardCheck,
-    },
-  ];
+    });
+  }
+
+  rawSteps.push({
+    id: 'practice',
+    label: 'Probetests & Note',
+    mobileLabel: 'Probetests',
+    comfortNote: isOpenSectionPractice
+      ? 'Offene Rechnungen, Theoriefragen & Alltagsbeispiele + Notenauswertung'
+      : 'Mehrere Varianten + Maskottchen-Notenauswertung',
+    icon: ClipboardCheck,
+  });
+
+  return rawSteps.map((step, idx) => ({
+    ...step,
+    number: String(idx + 1).padStart(2, '0'),
+  }));
 }
 
 function hasHorizontalScrollParent(
@@ -164,12 +205,16 @@ export function LearningUnitStudio({
   }, [activeStep]);
 
   const unit = test.unit;
-  const STUDIO_STEPS = unit ? buildStudioSteps(unit) : [];
-  const currentIdx = STUDIO_STEPS.findIndex((s) => s.id === activeStep);
+  const STUDIO_STEPS = unit ? buildStudioSteps(unit, isAdmin) : [];
+  const visibleStepIds = STUDIO_STEPS.map((s) => s.id);
+  const resolvedActiveStep: StudioStepId = visibleStepIds.includes(activeStep)
+    ? activeStep
+    : visibleStepIds[0] || 'summary';
+  const currentIdx = Math.max(0, STUDIO_STEPS.findIndex((s) => s.id === resolvedActiveStep));
 
   const goToStep = useCallback(
     (stepId: StudioStepId, explicitDir?: 1 | -1) => {
-      if (stepId === activeStep) return;
+      if (stepId === resolvedActiveStep) return;
       const nextIdx = STUDIO_STEPS.findIndex((s) => s.id === stepId);
       const inferredDir =
         explicitDir ?? (nextIdx > currentIdx ? 1 : nextIdx < currentIdx ? -1 : 0);
@@ -177,7 +222,7 @@ export function LearningUnitStudio({
       setActiveStep(stepId);
       scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [activeStep, currentIdx, STUDIO_STEPS]
+    [resolvedActiveStep, currentIdx, STUDIO_STEPS]
   );
 
   if (!unit) return null;
@@ -215,7 +260,7 @@ export function LearningUnitStudio({
     );
     if (dir === 0) return;
 
-    const targetStep = getAdjacentStudioStep(activeStep, dir);
+    const targetStep = getAdjacentStudioStep(resolvedActiveStep, dir, visibleStepIds);
     if (targetStep) {
       goToStep(targetStep, dir);
     }
@@ -296,7 +341,7 @@ export function LearningUnitStudio({
           >
             {STUDIO_STEPS.map((st, idx) => {
               const Icon = st.icon;
-              const isActive = st.id === activeStep;
+              const isActive = st.id === resolvedActiveStep;
               const isDone = idx < currentIdx;
               return (
                 <button
@@ -364,7 +409,7 @@ export function LearningUnitStudio({
 
         {/* Active Step View with Subtle Directional Transition */}
         <motion.div
-          key={activeStep}
+          key={resolvedActiveStep}
           initial={
             transitionDir === 0
               ? { opacity: 1, x: 0 }
@@ -373,7 +418,7 @@ export function LearningUnitStudio({
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         >
-          {activeStep === 'media' && (
+          {resolvedActiveStep === 'media' && (
             <MediaAndSlidesModule
               unitId={test.id}
               isAdmin={isAdmin}
@@ -385,10 +430,12 @@ export function LearningUnitStudio({
               videoUrl={unit.videoUrl}
               videoTitle={unit.videoTitle}
               videoNote={unit.videoNote}
+              mediaExternalUrl={unit.mediaExternalUrl}
+              mediaExternalLabel={unit.mediaExternalLabel}
             />
           )}
 
-          {activeStep === 'summary' && (
+          {resolvedActiveStep === 'summary' && (
             <SummaryModule
               intro={unit.summaryIntro}
               sections={unit.summarySections}
@@ -398,11 +445,10 @@ export function LearningUnitStudio({
               summaryBadge={unit.summaryBadge}
               heroImageUrl={unit.heroImageUrl}
               heroImageAlt={unit.heroImageAlt}
-              slideCount={unit.slides.length}
             />
           )}
 
-          {activeStep === 'mindmap' && (
+          {resolvedActiveStep === 'mindmap' && (
             <MindmapModule
               root={unit.mindmapRoot}
               externalUrl={unit.mindmapExternalUrl}
@@ -410,7 +456,7 @@ export function LearningUnitStudio({
             />
           )}
 
-          {activeStep === 'flashcards' && (
+          {resolvedActiveStep === 'flashcards' && (
             <FlashcardsModule
               key={`fc-${test.id}`}
               decks={unit.flashcardDecks}
@@ -418,7 +464,7 @@ export function LearningUnitStudio({
             />
           )}
 
-          {activeStep === 'practice' && (
+          {resolvedActiveStep === 'practice' && (
             <PracticeTestModule
               key={`pt-${test.id}`}
               variants={unit.practiceTests}

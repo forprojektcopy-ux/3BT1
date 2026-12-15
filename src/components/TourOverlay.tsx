@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { TourStep } from '../types';
+import { computeTourScrollTargetY } from '../utils/tourScroll';
 import { MascotAvatar } from './MascotAvatar';
 
 interface TourOverlayProps {
@@ -30,6 +31,7 @@ export function TourOverlay({
     vw: typeof window !== 'undefined' ? window.innerWidth : 1200,
     vh: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
+  const scrolledStepRef = useRef<number | null>(null);
 
   const safeIndex = steps.length > 0 ? Math.min(index, steps.length - 1) : 0;
 
@@ -62,7 +64,14 @@ export function TourOverlay({
   }, [active, loopOnFinish, onClose]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      scrolledStepRef.current = null;
+      return;
+    }
+
+    let scrollRafId: number | null = null;
+    let initRafId: number | null = null;
+    let retryTimerId: number | null = null;
 
     const measure = () => {
       setViewport({ vw: window.innerWidth, vh: window.innerHeight });
@@ -96,18 +105,87 @@ export function TourOverlay({
       }
     };
 
+    const scheduleAutoScroll = (): boolean => {
+      const step = steps[safeIndex];
+      if (!step) return true;
+
+      if (!step.target) {
+        const result = computeTourScrollTargetY({
+          hasTarget: false,
+          targetTop: 0,
+          targetHeight: 0,
+          scrollY: window.scrollY,
+          viewportHeight: window.innerHeight,
+          viewportWidth: window.innerWidth,
+        });
+        scrolledStepRef.current = safeIndex;
+        if (result.shouldScroll) {
+          window.scrollTo({ top: result.targetScrollY, behavior: 'smooth' });
+        }
+        return true;
+      }
+
+      const el = document.querySelector(step.target);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return false;
+
+      const result = computeTourScrollTargetY({
+        hasTarget: true,
+        targetTop: r.top,
+        targetHeight: r.height,
+        scrollY: window.scrollY,
+        viewportHeight: window.innerHeight,
+        viewportWidth: window.innerWidth,
+        prefer: step.prefer,
+        isInHeader: Boolean(el.closest('header')),
+        docHeight: document.documentElement.scrollHeight,
+      });
+
+      scrolledStepRef.current = safeIndex;
+      if (result.shouldScroll) {
+        window.scrollTo({ top: result.targetScrollY, behavior: 'smooth' });
+      }
+      return true;
+    };
+
+    const onScrollOrResize = () => {
+      if (scrollRafId !== null) return;
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = null;
+        measure();
+      });
+    };
+
     measure();
+    if (!scheduleAutoScroll()) {
+      initRafId = window.requestAnimationFrame(() => {
+        measure();
+        if (!scheduleAutoScroll()) {
+          retryTimerId = window.setTimeout(() => {
+            measure();
+            scheduleAutoScroll();
+          }, 80);
+        }
+      });
+    }
+
     const t1 = window.setTimeout(measure, 120);
-    const t2 = window.setTimeout(measure, 320);
-    const t3 = window.setTimeout(measure, 520);
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
+    const t2 = window.setTimeout(measure, 300);
+    const t3 = window.setTimeout(measure, 500);
+    const t4 = window.setTimeout(measure, 720);
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
     return () => {
+      if (scrollRafId !== null) window.cancelAnimationFrame(scrollRafId);
+      if (initRafId !== null) window.cancelAnimationFrame(initRafId);
+      if (retryTimerId !== null) window.clearTimeout(retryTimerId);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
+      window.clearTimeout(t4);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
     };
   }, [active, safeIndex, steps]);
 
@@ -181,7 +259,7 @@ export function TourOverlay({
         />
       ) : (
         <div
-          className="fixed rounded-2xl pointer-events-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="fixed rounded-2xl pointer-events-none transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{
             top: sTop,
             left: sLeft,
@@ -194,7 +272,7 @@ export function TourOverlay({
       )}
 
       <div
-        className="fixed z-[920] flex items-end gap-2 sm:gap-3 pointer-events-auto transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] animate-tour-bubble"
+        className="fixed z-[920] flex items-end gap-2 sm:gap-3 pointer-events-auto transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] animate-tour-bubble"
         style={{
           width: bubbleWidth,
           left: bubbleLeft,

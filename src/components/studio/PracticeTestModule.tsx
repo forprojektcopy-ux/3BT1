@@ -8,11 +8,18 @@ import {
   Eye,
   GripVertical,
   HelpCircle,
+  Keyboard,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
+import {
+  deleteAtSelection,
+  insertTokenAtSelection,
+  normalizeOpenAnswerText,
+  resolveFormulaKeyboardPreset,
+} from '../../utils/formulaKeyboard';
 import { createRandomizedVariantFromPool } from '../../utils/practiceVariantGenerator';
 import { notifyProgressUpdated } from '../../utils/progressSync';
 import type {
@@ -23,6 +30,8 @@ import type {
 } from '../../types';
 import { MascotAvatar } from '../MascotAvatar';
 import { BoneDiagramCanvas } from './BoneDiagrams';
+import { FormulaKeyboardBar } from './FormulaKeyboardBar';
+import { RichMathText } from './MathDisplay';
 
 interface PracticeTestModuleProps {
   variants: PracticeTestVariant[];
@@ -30,12 +39,20 @@ interface PracticeTestModuleProps {
   unitTitle?: string;
 }
 
-type TestStep = 'single' | 'multi' | 'open' | 'diagram' | 'result';
+type TestStep =
+  | 'single'
+  | 'multi'
+  | 'open'
+  | 'diagram'
+  | 'rechnungen'
+  | 'theorie'
+  | 'beispiele'
+  | 'result';
 type GradeScale = '4-10' | '1-5' | '1-6';
 
 const ATTEMPTS_STORAGE_KEY = '3bt1_practice_attempts_v1';
 
-const STEP_META: { id: TestStep; label: string; short: string }[] = [
+const STANDARD_STEP_META: { id: TestStep; label: string; short: string }[] = [
   { id: 'single', label: '1. Single Choice', short: 'Single Choice' },
   { id: 'multi', label: '2. Multiple Answer', short: 'Multiple Answer' },
   { id: 'open', label: '3. Offene Fragen', short: 'Offene Fragen' },
@@ -43,19 +60,29 @@ const STEP_META: { id: TestStep; label: string; short: string }[] = [
   { id: 'result', label: '5. Note & Maskottchen', short: 'Auswertung' },
 ];
 
+const OPEN_SECTIONS_STEP_META: { id: TestStep; label: string; short: string }[] = [
+  { id: 'rechnungen', label: '1. Rechnungen', short: 'Rechnungen' },
+  { id: 'theorie', label: '2. Theoriefragen', short: 'Theorie' },
+  { id: 'beispiele', label: '3. Beispiele', short: 'Beispiele' },
+  { id: 'result', label: '4. Note & Maskottchen', short: 'Auswertung' },
+];
+
+function isVariantOpenSectionsOnly(variant: PracticeTestVariant | undefined): boolean {
+  if (!variant) return false;
+  return (
+    variant.mode === 'open_sections' ||
+    (variant.singleChoice.length === 0 &&
+      variant.multipleAnswer.length === 0 &&
+      variant.diagramTasks.length === 0)
+  );
+}
+
 function normalizeText(input: string): string {
-  return input
-    .toLowerCase()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
-    .replace(/²/g, '2')
-    .replace(/[^a-z0-9+\-\s]/g, ' ');
+  return normalizeOpenAnswerText(input);
 }
 
 function normalizePattern(pattern: string): string {
-  return normalizeText(pattern).trim();
+  return normalizeOpenAnswerText(pattern);
 }
 
 function evaluateOpenQuestion(question: OpenQuestion, rawAnswer: string) {
@@ -91,7 +118,8 @@ function evaluateOpenQuestion(question: OpenQuestion, rawAnswer: string) {
 
 function computeGradeInfo(
   percent: number,
-  scale: GradeScale
+  scale: GradeScale,
+  hasFlashcards = true
 ): {
   gradeText: string;
   verdict: string;
@@ -196,7 +224,9 @@ function computeGradeInfo(
       gradeText,
       verdict,
       mood: 'worried',
-      mascotSpeech: `Ohje, das wird noch eng! ${percent}% wären aktuell ${gradeText}. Bitte geh zuerst die gelben/orangenen Karteikarten und die Zusammenfassung durch und starte dann einen neuen Mix!`,
+      mascotSpeech: hasFlashcards
+        ? `Ohje, das wird noch eng! ${percent}% wären aktuell ${gradeText}. Bitte geh zuerst die gelben/orangenen Karteikarten und die Zusammenfassung durch und starte dann einen neuen Mix!`
+        : `Ohje, das wird noch eng! ${percent}% wären aktuell ${gradeText}. Bitte geh zuerst die Lernzusammenfassung und die interaktiven Experimente durch und starte dann einen neuen Mix!`,
       toneClass: 'border-orange-300 bg-orange-50/70 text-orange-950',
     };
   }
@@ -205,7 +235,9 @@ function computeGradeInfo(
     gradeText,
     verdict,
     mood: 'angry',
-    mascotSpeech: `Autsch — nur ${percent}% (${gradeText})! Ich bin wirklich enttäuscht, aber keine Panik: lies dir Kapitel 01–04 durch, übe die grünen Karteikarten und probiere danach direkt die nächste Variante!`,
+    mascotSpeech: hasFlashcards
+      ? `Autsch — nur ${percent}% (${gradeText})! Ich bin wirklich enttäuscht, aber keine Panik: lies dir Kapitel 01–04 durch, übe die grünen Karteikarten und probiere danach direkt die nächste Variante!`
+      : `Autsch — nur ${percent}% (${gradeText})! Keine Panik: lies dir die Lernzusammenfassung samt Formeln und Alltagsbeispielen noch einmal durch und probiere danach direkt die nächste Variante!`,
     toneClass: 'border-red-300 bg-red-50/70 text-red-950',
   };
 }
@@ -235,12 +267,20 @@ export function PracticeTestModule({
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     variants[0]?.id || ''
   );
-  const [step, setStep] = useState<TestStep>('single');
+  const initialStep: TestStep = isVariantOpenSectionsOnly(variants[0])
+    ? 'rechnungen'
+    : 'single';
+  const [step, setStep] = useState<TestStep>(initialStep);
   const [stepDirection, setStepDirection] = useState<1 | -1>(1);
   const [gradeScale, setGradeScale] = useState<GradeScale>('4-10');
 
   const stageTopRef = useRef<HTMLDivElement | null>(null);
   const stepTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const selectionByQId = useRef<Record<string, { start: number; end: number }>>({});
+
+  const formulaKeyboardPreset = resolveFormulaKeyboardPreset(unitId);
+  const [activeKeyboardQId, setActiveKeyboardQId] = useState<string | null>(null);
 
   const [singleAnswers, setSingleAnswers] = useState<Record<string, number>>({});
   const [multiAnswers, setMultiAnswers] = useState<Record<string, number[]>>({});
@@ -288,6 +328,11 @@ export function PracticeTestModule({
     [allVariants, selectedVariantId]
   );
 
+  const isOpenSectionsOnly = isVariantOpenSectionsOnly(activeVariant);
+  const activeStepMeta = isOpenSectionsOnly
+    ? OPEN_SECTIONS_STEP_META
+    : STANDARD_STEP_META;
+
   const scrollToStageTop = useCallback(() => {
     requestAnimationFrame(() => {
       stageTopRef.current?.scrollIntoView({
@@ -297,39 +342,46 @@ export function PracticeTestModule({
     });
   }, []);
 
-  const resetCurrentAttempt = () => {
+  const resetCurrentAttempt = (targetVariant?: PracticeTestVariant) => {
+    const nextIsOpenOnly = isVariantOpenSectionsOnly(
+      targetVariant || activeVariant
+    );
     setSingleAnswers({});
     setMultiAnswers({});
     setOpenAnswers({});
     setOpenChecked({});
     setOpenManualOverrides({});
+    setActiveKeyboardQId(null);
     setDiagramAnswers({});
     setActivePinByTask({});
     setHintVisibleByTask({});
     setSavedForCurrentRun(false);
     setStepDirection(-1);
-    setStep('single');
+    setStep(nextIsOpenOnly ? 'rechnungen' : 'single');
     scrollToStageTop();
   };
 
   useEffect(() => {
     setCustomMixVariants([]);
-    setSelectedVariantId(variants[0]?.id || '');
+    const firstVar = variants[0];
+    setSelectedVariantId(firstVar?.id || '');
     setSingleAnswers({});
     setMultiAnswers({});
     setOpenAnswers({});
     setOpenChecked({});
     setOpenManualOverrides({});
+    setActiveKeyboardQId(null);
     setDiagramAnswers({});
     setActivePinByTask({});
     setHintVisibleByTask({});
     setSavedForCurrentRun(false);
-    setStep('single');
+    setStep(isVariantOpenSectionsOnly(firstVar) ? 'rechnungen' : 'single');
   }, [normalizedUnitId, variants]);
 
   const handleSelectVariant = (id: string) => {
+    const chosen = allVariants.find((v) => v.id === id);
     setSelectedVariantId(id);
-    resetCurrentAttempt();
+    resetCurrentAttempt(chosen);
   };
 
   const handleGenerateNewMix = () => {
@@ -337,7 +389,7 @@ export function PracticeTestModule({
     const newVar = createRandomizedVariantFromPool(variants, nextSeed);
     setCustomMixVariants((prev) => [...prev, newVar]);
     setSelectedVariantId(newVar.id);
-    resetCurrentAttempt();
+    resetCurrentAttempt(newVar);
   };
 
   const toggleMultiOption = (questionId: string, optionIdx: number) => {
@@ -531,9 +583,16 @@ export function PracticeTestModule({
       multiScore += Math.round(ratio * 2 * 2) / 2;
     });
 
-    // 3. Open Questions
+    // 3. Open Questions (and optional section breakdown)
     let openScore = 0;
     let openMax = 0;
+    let rechnungenScore = 0;
+    let rechnungenMax = 0;
+    let theorieScore = 0;
+    let theorieMax = 0;
+    let beispieleScore = 0;
+    let beispieleMax = 0;
+
     const openEvaluations = activeVariant.openQuestions.map((q) => {
       openMax += q.maxPoints;
       const evalRes = evaluateOpenQuestion(q, openAnswers[q.id] || '');
@@ -542,6 +601,16 @@ export function PracticeTestModule({
           ? openManualOverrides[q.id]
           : evalRes.autoPoints;
       openScore += effectivePoints;
+      if (q.section === 'rechnungen') {
+        rechnungenScore += effectivePoints;
+        rechnungenMax += q.maxPoints;
+      } else if (q.section === 'theorie') {
+        theorieScore += effectivePoints;
+        theorieMax += q.maxPoints;
+      } else if (q.section === 'beispiele') {
+        beispieleScore += effectivePoints;
+        beispieleMax += q.maxPoints;
+      }
       return {
         question: q,
         ...evalRes,
@@ -573,6 +642,12 @@ export function PracticeTestModule({
       multiMax,
       openScore,
       openMax,
+      rechnungenScore,
+      rechnungenMax,
+      theorieScore,
+      theorieMax,
+      beispieleScore,
+      beispieleMax,
       openEvaluations,
       diagramScore,
       diagramMax,
@@ -590,8 +665,8 @@ export function PracticeTestModule({
   ]);
 
   const gradeInfo = useMemo(
-    () => computeGradeInfo(scores.percent, gradeScale),
-    [scores.percent, gradeScale]
+    () => computeGradeInfo(scores.percent, gradeScale, !isOpenSectionsOnly),
+    [scores.percent, gradeScale, isOpenSectionsOnly]
   );
 
   const finalizeAndShowResult = () => {
@@ -628,10 +703,13 @@ export function PracticeTestModule({
     [attempts, normalizedUnitId]
   );
 
-  const currentStepIdx = STEP_META.findIndex((s) => s.id === step);
+  const currentStepIdx = Math.max(
+    0,
+    activeStepMeta.findIndex((s) => s.id === step)
+  );
 
   const navigateToStep = (nextStep: TestStep) => {
-    const nextIdx = STEP_META.findIndex((s) => s.id === nextStep);
+    const nextIdx = activeStepMeta.findIndex((s) => s.id === nextStep);
     setStepDirection(nextIdx >= currentStepIdx ? 1 : -1);
     if (nextStep === 'result') {
       finalizeAndShowResult();
@@ -649,16 +727,29 @@ export function PracticeTestModule({
   };
 
   const goNextStep = () => {
-    if (currentStepIdx < STEP_META.length - 1) {
-      navigateToStep(STEP_META[currentStepIdx + 1].id);
+    if (currentStepIdx < activeStepMeta.length - 1) {
+      navigateToStep(activeStepMeta[currentStepIdx + 1].id);
     }
   };
 
   const goPrevStep = () => {
     if (currentStepIdx > 0) {
-      navigateToStep(STEP_META[currentStepIdx - 1].id);
+      navigateToStep(activeStepMeta[currentStepIdx - 1].id);
     }
   };
+
+  const rechnungenQuestions = useMemo(
+    () => activeVariant.openQuestions.filter((q) => q.section === 'rechnungen'),
+    [activeVariant.openQuestions]
+  );
+  const theorieQuestions = useMemo(
+    () => activeVariant.openQuestions.filter((q) => q.section === 'theorie'),
+    [activeVariant.openQuestions]
+  );
+  const beispieleQuestions = useMemo(
+    () => activeVariant.openQuestions.filter((q) => q.section === 'beispiele'),
+    [activeVariant.openQuestions]
+  );
 
   const singleAnsweredCount = activeVariant.singleChoice.filter(
     (q) => singleAnswers[q.id] !== undefined
@@ -667,6 +758,15 @@ export function PracticeTestModule({
     (q) => (multiAnswers[q.id]?.length || 0) > 0
   ).length;
   const openAnsweredCount = activeVariant.openQuestions.filter(
+    (q) => (openAnswers[q.id] || '').trim().length > 0
+  ).length;
+  const rechnungenAnsweredCount = rechnungenQuestions.filter(
+    (q) => (openAnswers[q.id] || '').trim().length > 0
+  ).length;
+  const theorieAnsweredCount = theorieQuestions.filter(
+    (q) => (openAnswers[q.id] || '').trim().length > 0
+  ).length;
+  const beispieleAnsweredCount = beispieleQuestions.filter(
     (q) => (openAnswers[q.id] || '').trim().length > 0
   ).length;
   const diagramPinsTotal = activeVariant.diagramTasks.reduce(
@@ -680,9 +780,9 @@ export function PracticeTestModule({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 w-full">
       {/* Variant Selection + Endless Generator */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
           <div>
             <p className="text-xs font-semibold text-[#0d9488]">
@@ -706,7 +806,7 @@ export function PracticeTestModule({
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
-              onClick={resetCurrentAttempt}
+              onClick={() => resetCurrentAttempt()}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -718,6 +818,7 @@ export function PracticeTestModule({
         <div className="flex overflow-x-auto no-scrollbar md:grid md:grid-cols-3 gap-3 -mx-1 px-1 md:mx-0 md:px-0">
           {allVariants.map((variant) => {
             const active = variant.id === activeVariant.id;
+            const variantIsOpenOnly = isVariantOpenSectionsOnly(variant);
             return (
               <motion.button
                 key={variant.id}
@@ -733,10 +834,13 @@ export function PracticeTestModule({
                 <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums opacity-80 mb-1">
                   <span>~{variant.estimatedMinutes} Min.</span>
                   <span>
-                    {variant.singleChoice.length +
-                      variant.multipleAnswer.length +
-                      variant.openQuestions.length}{' '}
-                    Aufgaben + {variant.diagramTasks.length} Grafiken
+                    {variantIsOpenOnly
+                      ? `${variant.openQuestions.length} Offene Aufgaben`
+                      : `${
+                          variant.singleChoice.length +
+                          variant.multipleAnswer.length +
+                          variant.openQuestions.length
+                        } Aufgaben + ${variant.diagramTasks.length} Grafiken`}
                   </span>
                 </div>
                 <div className="font-display font-bold text-sm leading-snug">
@@ -757,11 +861,13 @@ export function PracticeTestModule({
         {/* Comfort-Step Test Progress Rail (Auto-scroll anchor when changing steps) */}
         <div
           ref={stageTopRef}
-          className="scroll-mt-16 md:scroll-mt-32 flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 gap-2 pt-3 border-t border-slate-100 -mx-1 px-1 sm:mx-0 sm:px-0"
+          className={`scroll-mt-16 md:scroll-mt-32 flex overflow-x-auto no-scrollbar sm:grid ${
+            activeStepMeta.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-5'
+          } gap-2 pt-3 border-t border-slate-100 -mx-1 px-1 sm:mx-0 sm:px-0`}
           role="tablist"
           aria-label="Test-Abschnitte"
         >
-          {STEP_META.map((s) => {
+          {activeStepMeta.map((s) => {
             const active = step === s.id;
             const countLabel =
               s.id === 'single'
@@ -770,6 +876,12 @@ export function PracticeTestModule({
                 ? `${multiAnsweredCount}/${activeVariant.multipleAnswer.length}`
                 : s.id === 'open'
                 ? `${openAnsweredCount}/${activeVariant.openQuestions.length}`
+                : s.id === 'rechnungen'
+                ? `${rechnungenAnsweredCount}/${rechnungenQuestions.length}`
+                : s.id === 'theorie'
+                ? `${theorieAnsweredCount}/${theorieQuestions.length}`
+                : s.id === 'beispiele'
+                ? `${beispieleAnsweredCount}/${beispieleQuestions.length}`
                 : s.id === 'diagram'
                 ? `${diagramPinsAnswered}/${diagramPinsTotal}`
                 : `${scores.percent}%`;
@@ -959,176 +1071,369 @@ export function PracticeTestModule({
         </div>
       )}
 
-      {/* STEP 3: Open Questions with Smart Keyword Check + Musterlösung + Self-Correction */}
-      {step === 'open' && (
-        <div className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5">
-            <h4 className="font-display text-lg font-bold text-[#0b2545]">
-              Teil 3 · Offene Fragen mit Korrektur-Methode (
-              {activeVariant.openQuestions.length} Fragen)
-            </h4>
-            <p className="text-sm text-slate-600 mt-0.5">
-              Formuliere deine Antwort frei. Klicke danach auf „Antwort automatisch prüfen“ — unser Schlüsselwort-Abgleich erkennt deine Fachbegriffe und zeigt dir die Musterlösung zum fairen Nachjustieren.
-            </p>
-          </div>
+      {/* STEP 3 OR SECTIONED OPEN STEPS (Rechnungen / Theoriefragen / Beispiele) */}
+      {(step === 'open' ||
+        step === 'rechnungen' ||
+        step === 'theorie' ||
+        step === 'beispiele') && (() => {
+        const isMathUnit = Boolean(unitId?.startsWith('mathe-'));
+        const sectionConfig =
+          step === 'rechnungen'
+            ? {
+                title: `Sektion 1 · Rechnungen (${rechnungenQuestions.length} Aufgaben)`,
+                description: isMathUnit
+                  ? 'Schreibe deinen Ansatz, Umformungen (Bogenmaß π / Grad °) und alle Lösungen im Grundbereich auf. Nutze bei Bedarf die Trigonometrie-Tastatur direkt unter dem Eingabefeld.'
+                  : 'Schreibe Formelansatz, Einheitenumrechnung (m, kg, s, RAD-Modus) und Zwischenschritte frei auf. Nutze die Formel- & Einheiten-Tastatur direkt unter dem Eingabefeld.',
+                placeholder: isMathUnit
+                  ? 'Formelansatz, Symmetrie-Schritt (z. B. x₂ = π − x₁) und Ergebnisse notieren...'
+                  : 'Formel aufschreiben, Zahlen in SI-Einheiten einsetzen und Ergebnis mit Einheit notieren...',
+                checkBtnLabel: 'Antwort prüfen & Rechenweg zeigen',
+                solutionHeading: 'Rechenweg & Musterlösung:',
+                questions: rechnungenQuestions,
+              }
+            : step === 'theorie'
+            ? {
+                title: `Sektion 2 · Theoriefragen (${theorieQuestions.length} Aufgaben)`,
+                description: isMathUnit
+                  ? 'Erkläre mathematische Begriffe, Definitions-/Wertebereiche und Symmetriegesetze frei in eigenen Worten. Der Kriterien-Abgleich prüft deine Fachbegriffe und zeigt die Musterlösung.'
+                  : 'Erkläre physikalische Begriffe, Zusammenhänge und Herleitungen frei in eigenen Worten. Der Kriterien-Abgleich prüft deine Schlüsselbegriffe und zeigt die Musterlösung.',
+                placeholder: isMathUnit
+                  ? 'Erkläre den mathematischen Zusammenhang präzise mit Fachbegriffen...'
+                  : 'Erkläre den physikalischen Zusammenhang präzise mit Fachbegriffen...',
+                checkBtnLabel: 'Antwort automatisch prüfen & Musterlösung zeigen',
+                solutionHeading: 'Musterlösung zum Abgleich:',
+                questions: theorieQuestions,
+              }
+            : step === 'beispiele'
+            ? {
+                title: `Sektion 3 · Rechen- & Praxisbeispiele (${beispieleQuestions.length} Aufgaben)`,
+                description: isMathUnit
+                  ? 'Wende Summensätze, Termumformungen und allgemeine Sinusfunktionen Schritt für Schritt auf konkrete Rechenbeispiele und Anwendungsaufgaben an.'
+                  : 'Wende Schwingungs- und Wellengesetze auf konkrete Alltags- und Technikbeispiele an (Stoßdämpfer, Schaukel, Pendeluhr, Gitarrensaite, Seilwelle, Brücke).',
+                placeholder: isMathUnit
+                  ? 'Zerlege den Winkel oder stelle den Term Schritt für Schritt um...'
+                  : 'Ordne das Beispiel physikalisch ein und begründe Ursache und Wirkung...',
+                checkBtnLabel: 'Antwort prüfen & Musterlösung zeigen',
+                solutionHeading: 'Musterlösung zum Abgleich:',
+                questions: beispieleQuestions,
+              }
+            : {
+                title: `Teil 3 · Offene Fragen mit Korrektur-Methode (${activeVariant.openQuestions.length} Fragen)`,
+                description:
+                  'Formuliere deine Antwort frei. Klicke danach auf „Antwort automatisch prüfen“ — unser Schlüsselwort-Abgleich erkennt deine Fachbegriffe und zeigt dir die Musterlösung zum fairen Nachjustieren.',
+                placeholder:
+                  'Schreibe hier deine Antwort in eigenen Worten und mit Fachbegriffen...',
+                checkBtnLabel: 'Antwort automatisch prüfen & Musterlösung zeigen',
+                solutionHeading: 'Musterlösung zum Abgleich:',
+                questions: activeVariant.openQuestions,
+              };
 
-          {activeVariant.openQuestions.map((q, idx) => {
-            const answer = openAnswers[q.id] || '';
-            const evalRes = evaluateOpenQuestion(q, answer);
-            const isChecked = Boolean(openChecked[q.id]);
-            const effective =
-              openManualOverrides[q.id] !== undefined
-                ? openManualOverrides[q.id]
-                : evalRes.autoPoints;
+        const syncCursorRef = (qId: string, el: HTMLTextAreaElement) => {
+          selectionByQId.current[qId] = {
+            start: el.selectionStart ?? el.value.length,
+            end: el.selectionEnd ?? el.value.length,
+          };
+        };
 
-            return (
-              <article
-                key={q.id}
-                className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h5 className="font-display font-bold text-base text-[#0b2545]">
-                    <span className="font-mono text-[#0d9488] mr-2">
-                      {String(idx + 1).padStart(2, '0')}.
+        const applyInsertToQuestion = (
+          qId: string,
+          token: string,
+          cursorOffset = 0
+        ) => {
+          const current = openAnswers[qId] || '';
+          const el = textareaRefs.current[qId];
+          const sel = selectionByQId.current[qId] ?? {
+            start: el?.selectionStart ?? current.length,
+            end: el?.selectionEnd ?? current.length,
+          };
+          const { nextText, nextCursor } = insertTokenAtSelection(
+            current,
+            sel.start,
+            sel.end,
+            token,
+            cursorOffset
+          );
+          setOpenAnswers((prev) => ({ ...prev, [qId]: nextText }));
+          selectionByQId.current[qId] = { start: nextCursor, end: nextCursor };
+          requestAnimationFrame(() => {
+            const target = textareaRefs.current[qId];
+            if (target) {
+              target.focus();
+              target.setSelectionRange(nextCursor, nextCursor);
+            }
+          });
+        };
+
+        const applyBackspaceToQuestion = (qId: string) => {
+          const current = openAnswers[qId] || '';
+          const el = textareaRefs.current[qId];
+          const sel = selectionByQId.current[qId] ?? {
+            start: el?.selectionStart ?? current.length,
+            end: el?.selectionEnd ?? current.length,
+          };
+          const { nextText, nextCursor } = deleteAtSelection(
+            current,
+            sel.start,
+            sel.end
+          );
+          setOpenAnswers((prev) => ({ ...prev, [qId]: nextText }));
+          selectionByQId.current[qId] = { start: nextCursor, end: nextCursor };
+          requestAnimationFrame(() => {
+            const target = textareaRefs.current[qId];
+            if (target) {
+              target.focus();
+              target.setSelectionRange(nextCursor, nextCursor);
+            }
+          });
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
+              <h4 className="font-display text-lg font-bold text-[#0b2545]">
+                {sectionConfig.title}
+              </h4>
+              <p className="text-sm text-slate-600 mt-0.5">
+                {sectionConfig.description}
+              </p>
+            </div>
+
+            {sectionConfig.questions.map((q, idx) => {
+              const answer = openAnswers[q.id] || '';
+              const evalRes = evaluateOpenQuestion(q, answer);
+              const isChecked = Boolean(openChecked[q.id]);
+              const isKeyboardOpen =
+                Boolean(formulaKeyboardPreset) && activeKeyboardQId === q.id;
+              const effective =
+                openManualOverrides[q.id] !== undefined
+                  ? openManualOverrides[q.id]
+                  : evalRes.autoPoints;
+
+              return (
+                <article
+                  key={q.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h5 className="font-display font-bold text-base text-[#0b2545]">
+                      <span className="font-mono text-[#0d9488] mr-2">
+                        {String(idx + 1).padStart(2, '0')}.
+                      </span>
+                      <RichMathText text={q.prompt} />
+                    </h5>
+                    <span className="font-mono text-xs text-slate-500 shrink-0 tabular-nums">
+                      max. {q.maxPoints} Pkt.
                     </span>
-                    {q.prompt}
-                  </h5>
-                  <span className="font-mono text-xs text-slate-500 shrink-0 tabular-nums">
-                    max. {q.maxPoints} Pkt.
-                  </span>
-                </div>
+                  </div>
 
-                <textarea
-                  rows={4}
-                  value={answer}
-                  onChange={(e) =>
-                    setOpenAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                  }
-                  placeholder="Schreibe hier deine Antwort in eigenen Worten und mit Fachbegriffen..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-[#0d9488] focus:outline-none p-3.5 text-sm text-slate-800 leading-relaxed"
-                />
+                  <textarea
+                    ref={(el) => {
+                      textareaRefs.current[q.id] = el;
+                    }}
+                    rows={4}
+                    value={answer}
+                    onFocus={(e) => {
+                      syncCursorRef(q.id, e.currentTarget);
+                      if (formulaKeyboardPreset) {
+                        setActiveKeyboardQId(q.id);
+                      }
+                    }}
+                    onClick={(e) => syncCursorRef(q.id, e.currentTarget)}
+                    onKeyUp={(e) => syncCursorRef(q.id, e.currentTarget)}
+                    onSelect={(e) => syncCursorRef(q.id, e.currentTarget)}
+                    onChange={(e) => {
+                      syncCursorRef(q.id, e.currentTarget);
+                      setOpenAnswers((prev) => ({
+                        ...prev,
+                        [q.id]: e.target.value,
+                      }));
+                    }}
+                    placeholder={sectionConfig.placeholder}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-[#0d9488] focus:outline-none p-3.5 text-sm text-slate-800 leading-relaxed"
+                  />
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() =>
-                      setOpenChecked((prev) => ({ ...prev, [q.id]: !isChecked }))
-                    }
-                    className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0b2545] cursor-pointer"
-                  >
-                    <Eye className="w-4 h-4 text-[#0d9488]" />
-                    <span>
-                      {isChecked
-                        ? 'Korrektur ausblenden'
-                        : 'Antwort automatisch prüfen & Musterlösung zeigen'}
-                    </span>
-                  </motion.button>
-
-                  {isChecked && (
-                    <span className="font-mono text-xs font-bold text-[#0b2545] tabular-nums">
-                      Erkannt: {effective} / {q.maxPoints} Pkt.
-                    </span>
+                  {isKeyboardOpen && formulaKeyboardPreset && (
+                    <FormulaKeyboardBar
+                      preset={formulaKeyboardPreset}
+                      questionNumberLabel={`Aufgabe ${String(idx + 1).padStart(2, '0')}`}
+                      onInsert={(token, offset) =>
+                        applyInsertToQuestion(q.id, token, offset)
+                      }
+                      onBackspace={() => applyBackspaceToQuestion(q.id)}
+                      onClose={() => setActiveKeyboardQId(null)}
+                    />
                   )}
-                </div>
 
-                <AnimatePresence initial={false}>
-                  {isChecked && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
-                    >
-                    <div>
-                      <div className="text-xs font-bold text-[#0b2545] mb-2">
-                        Automatischer Kriterien-Abgleich:
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {q.keywords.map((kw) => {
-                          const hit = evalRes.matchedLabels.includes(kw.label);
-                          return (
-                            <div
-                              key={kw.label}
-                              className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium ${
-                                hit
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                                  : 'bg-white border-slate-200 text-slate-600'
-                              }`}
-                            >
-                              {hit ? (
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                              ) : (
-                                <XCircle className="w-4 h-4 text-slate-400 shrink-0" />
-                              )}
-                              <span className="flex-1">{kw.label}</span>
-                              <span className="font-mono tabular-nums">
-                                +{kw.points}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-200">
-                      <div className="text-xs font-bold text-[#0d9488] mb-1">
-                        Musterlösung zum Abgleich:
-                      </div>
-                      <p className="text-sm text-slate-800 leading-relaxed">
-                        {q.sampleAnswer}
-                      </p>
-                    </div>
-
-                    {/* Transparent Self-Correction Fine-Tuning */}
-                    <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs text-slate-600">
-                        <SlidersHorizontal className="w-4 h-4 text-[#0d9488]" />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() =>
+                          setOpenChecked((prev) => ({
+                            ...prev,
+                            [q.id]: !isChecked,
+                          }))
+                        }
+                        className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0b2545] cursor-pointer"
+                      >
+                        <Eye className="w-4 h-4 text-[#0d9488]" />
                         <span>
-                          Anders formuliert, aber inhaltlich richtig? Punkte fair anpassen:
+                          {isChecked
+                            ? 'Korrektur ausblenden'
+                            : sectionConfig.checkBtnLabel}
                         </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="range"
-                          min={0}
-                          max={q.maxPoints}
-                          step={0.5}
-                          value={effective}
-                          onChange={(e) =>
-                            setOpenManualOverrides((prev) => ({
-                              ...prev,
-                              [q.id]: Number(e.target.value),
-                            }))
-                          }
-                          aria-label={`Punkte für Frage ${idx + 1}`}
-                          className="w-28 accent-[#0d9488] cursor-pointer"
-                        />
-                        <span className="font-mono text-xs font-bold text-[#0b2545] tabular-nums w-16 text-right">
-                          {effective} / {q.maxPoints}
-                        </span>
-                      </div>
+                      </motion.button>
+
+                      {formulaKeyboardPreset && (
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => {
+                            if (isKeyboardOpen) {
+                              setActiveKeyboardQId(null);
+                            } else {
+                              setActiveKeyboardQId(q.id);
+                              requestAnimationFrame(() => {
+                                textareaRefs.current[q.id]?.focus();
+                              });
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                            isKeyboardOpen
+                              ? 'bg-[#0b2545] text-white border-[#0b2545]'
+                              : 'bg-emerald-50/70 border-[#0d9488]/40 text-[#0f766e] hover:bg-emerald-50'
+                          }`}
+                        >
+                          <Keyboard className="w-4 h-4" />
+                          <span>
+                            {isKeyboardOpen
+                              ? 'Formel-Tastatur ausblenden'
+                              : formulaKeyboardPreset === 'physics'
+                              ? 'Formel- & Einheiten-Tastatur'
+                              : 'Formel-Tastatur'}
+                          </span>
+                        </motion.button>
+                      )}
                     </div>
-                  </motion.div>
-                  )}
-                </AnimatePresence>
-              </article>
-            );
-          })}
-        </div>
-      )}
+
+                    {isChecked && (
+                      <span className="font-mono text-xs font-bold text-[#0b2545] tabular-nums">
+                        Erkannt: {effective} / {q.maxPoints} Pkt.
+                      </span>
+                    )}
+                  </div>
+
+                  <AnimatePresence initial={false}>
+                    {isChecked && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-[#0b2545] mb-2">
+                            Automatischer Kriterien-Abgleich:
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {q.keywords.map((kw) => {
+                              const hit = evalRes.matchedLabels.includes(
+                                kw.label
+                              );
+                              return (
+                                <div
+                                  key={kw.label}
+                                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium ${
+                                    hit
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                                      : 'bg-white border-slate-200 text-slate-600'
+                                  }`}
+                                >
+                                  {hit ? (
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                  ) : (
+                                    <XCircle className="w-4 h-4 text-slate-400 shrink-0" />
+                                  )}
+                                  <span className="flex-1">
+                                    <RichMathText text={kw.label} />
+                                  </span>
+                                  <span className="font-mono tabular-nums">
+                                    +{kw.points}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-200">
+                          <div className="text-xs font-bold text-[#0d9488] mb-1">
+                            {sectionConfig.solutionHeading}
+                          </div>
+                          <div className="text-sm text-slate-800 leading-relaxed">
+                            <RichMathText text={q.sampleAnswer} />
+                          </div>
+                        </div>
+
+                        {/* Transparent Self-Correction Fine-Tuning */}
+                        <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 text-xs text-slate-600">
+                            <SlidersHorizontal className="w-4 h-4 text-[#0d9488]" />
+                            <span>
+                              Anders formuliert, aber inhaltlich richtig? Punkte fair anpassen:
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="range"
+                              min={0}
+                              max={q.maxPoints}
+                              step={0.5}
+                              value={effective}
+                              onChange={(e) =>
+                                setOpenManualOverrides((prev) => ({
+                                  ...prev,
+                                  [q.id]: Number(e.target.value),
+                                }))
+                              }
+                              aria-label={`Punkte für Frage ${idx + 1}`}
+                              className="w-28 accent-[#0d9488] cursor-pointer"
+                            />
+                            <span className="font-mono text-xs font-bold text-[#0b2545] tabular-nums w-16 text-right">
+                              {effective} / {q.maxPoints}
+                            </span>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </article>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* STEP 4: Interactive Diagram Labeling (Tap OR Drag-and-Drop onto Pins) */}
       {step === 'diagram' && (
         <div className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5">
-            <h4 className="font-display text-lg font-bold text-[#0b2545]">
-              Teil 4 · Bilder &amp; Anatomie-Grafiken beschriften
-            </h4>
-            <p className="text-sm text-slate-600 mt-0.5">
-              Ziehe einen Begriff direkt auf eine Nummer auf der Grafik — oder tippe erst auf einen Punkt und wähle dann den Fachbegriff aus.
-            </p>
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="font-display text-lg font-bold text-[#0b2545]">
+                {unitId?.startsWith('physik-')
+                  ? 'Teil 4 · Bilder & Physik-Grafiken beschriften'
+                  : 'Teil 4 · Bilder & Anatomie-Grafiken beschriften'}
+              </h4>
+              <p className="text-sm text-slate-600 mt-0.5">
+                Ziehe einen Begriff direkt auf eine Nummer auf der Grafik — oder tippe erst auf einen Punkt und wähle dann den Fachbegriff aus.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs font-mono font-bold text-[#0b2545] tabular-nums shrink-0 self-start sm:self-center">
+              <span>{diagramPinsAnswered}/{diagramPinsTotal}</span>
+              <span className="font-sans font-semibold text-[#0f766e]">Markierungen gesetzt</span>
+            </div>
           </div>
 
           {activeVariant.diagramTasks.map((task) => {
@@ -1170,8 +1475,8 @@ export function PracticeTestModule({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-                  <div className="lg:col-span-7">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start min-w-0">
+                  <div className="lg:col-span-7 min-w-0">
                     <BoneDiagramCanvas
                       task={task}
                       answers={taskAnswers}
@@ -1184,7 +1489,7 @@ export function PracticeTestModule({
                     />
                   </div>
 
-                  <div className="lg:col-span-5 space-y-4">
+                  <div className="lg:col-span-5 space-y-4 min-w-0">
                     {activePin && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
                         <div className="text-xs font-semibold text-[#0d9488]">
@@ -1227,7 +1532,7 @@ export function PracticeTestModule({
                                 if (suppressChipClickRef.current) return;
                                 assignDiagramLabel(task.id, label);
                               }}
-                              className={`touch-none select-none inline-flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[44px] rounded-xl border text-xs font-semibold transition-colors cursor-grab active:cursor-grabbing ${
+                              className={`touch-none select-none inline-flex items-center gap-1.5 max-w-full px-3 sm:px-3.5 py-2 min-h-[44px] rounded-xl border text-xs font-semibold text-left leading-snug transition-colors cursor-grab active:cursor-grabbing ${
                                 isBeingDragged
                                   ? 'opacity-45 border-dashed border-[#0d9488] bg-emerald-50 text-[#0b2545]'
                                   : usedByPin
@@ -1240,7 +1545,7 @@ export function PracticeTestModule({
                                   usedByPin ? 'text-white/60' : 'text-slate-400'
                                 }`}
                               />
-                              <span>
+                              <span className="break-words">
                                 {usedByPin ? `${usedByPin.number}. ${label}` : label}
                               </span>
                             </motion.button>
@@ -1249,7 +1554,7 @@ export function PracticeTestModule({
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5 min-w-0">
                       <div className="text-xs font-semibold text-slate-500">
                         Aktuelle Zuordnung (auch als Ablagefläche):
                       </div>
@@ -1261,7 +1566,7 @@ export function PracticeTestModule({
                             key={pin.id}
                             data-drop-task={task.id}
                             data-drop-pin={pin.id}
-                            className={`flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-xl border transition-colors ${
+                            className={`flex items-center justify-between gap-2 min-w-0 text-xs py-1.5 px-2.5 rounded-xl border transition-colors ${
                               isDropRow
                                 ? 'bg-emerald-50 border-[#0d9488]'
                                 : 'border-transparent hover:bg-slate-50'
@@ -1275,9 +1580,9 @@ export function PracticeTestModule({
                                   [task.id]: pin.id,
                                 }))
                               }
-                              className="text-left flex-1 min-h-[36px] font-medium text-slate-700 cursor-pointer truncate flex items-center"
+                              className="text-left flex-1 min-w-0 min-h-[36px] font-medium text-slate-700 cursor-pointer truncate flex items-center"
                             >
-                              <span className="font-mono font-bold text-[#0b2545] mr-2">
+                              <span className="font-mono font-bold text-[#0b2545] mr-2 shrink-0">
                                 {pin.number}.
                               </span>
                               <span className="truncate">
@@ -1362,48 +1667,85 @@ export function PracticeTestModule({
                   „{gradeInfo.mascotSpeech}“
                 </p>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
-                  <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Gesamt
+                {isOpenSectionsOnly ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Gesamt
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.totalScore}/{scores.maxScore} ({scores.percent}%)
+                      </div>
                     </div>
-                    <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
-                      {scores.totalScore}/{scores.maxScore} ({scores.percent}%)
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Rechnungen
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.rechnungenScore}/{scores.rechnungenMax}
+                      </div>
                     </div>
-                  </div>
-                  <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Single Choice
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Theoriefragen
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.theorieScore}/{scores.theorieMax}
+                      </div>
                     </div>
-                    <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
-                      {scores.singleScore}/{scores.singleMax}
-                    </div>
-                  </div>
-                  <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Multiple Answer
-                    </div>
-                    <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
-                      {scores.multiScore}/{scores.multiMax}
-                    </div>
-                  </div>
-                  <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Offene Fragen
-                    </div>
-                    <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
-                      {scores.openScore}/{scores.openMax}
-                    </div>
-                  </div>
-                  <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Bilder beschriften
-                    </div>
-                    <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
-                      {scores.diagramScore}/{scores.diagramMax}
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Beispiele
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.beispieleScore}/{scores.beispieleMax}
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Gesamt
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.totalScore}/{scores.maxScore} ({scores.percent}%)
+                      </div>
+                    </div>
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Single Choice
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.singleScore}/{scores.singleMax}
+                      </div>
+                    </div>
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Multiple Answer
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.multiScore}/{scores.multiMax}
+                      </div>
+                    </div>
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Offene Fragen
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.openScore}/{scores.openMax}
+                      </div>
+                    </div>
+                    <div className="bg-white/90 rounded-xl p-3 border border-slate-200">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Bilder beschriften
+                      </div>
+                      <div className="font-mono text-base font-bold text-[#0b2545] tabular-nums">
+                        {scores.diagramScore}/{scores.diagramMax}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1415,179 +1757,253 @@ export function PracticeTestModule({
             </h4>
 
             {/* Open Questions Review & Adjustment */}
-            <div className="space-y-3">
-              <h5 className="text-sm font-bold text-[#0b2545]">
-                Offene Fragen (mit Selbstkorrektur)
-              </h5>
-              {scores.openEvaluations.map((ev, idx) => (
-                <div
-                  key={ev.question.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-bold text-[#0b2545]">
-                      {idx + 1}. {ev.question.prompt}
-                    </p>
-                    <span className="font-mono text-xs font-bold text-[#0d9488] tabular-nums shrink-0">
-                      {ev.effectivePoints}/{ev.question.maxPoints} Pkt.
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600">
-                    <strong>Deine Antwort:</strong>{' '}
-                    {openAnswers[ev.question.id]?.trim() || 'Keine Eingabe'}
-                  </p>
-                  <p className="text-xs text-slate-800">
-                    <strong className="text-[#0d9488]">Musterlösung:</strong>{' '}
-                    {ev.question.sampleAnswer}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                    <span className="text-xs text-slate-600">
-                      Punkte nach Musterlösung anpassen:
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="range"
-                        min={0}
-                        max={ev.question.maxPoints}
-                        step={0.5}
-                        value={ev.effectivePoints}
-                        onChange={(e) =>
-                          setOpenManualOverrides((prev) => ({
-                            ...prev,
-                            [ev.question.id]: Number(e.target.value),
-                          }))
-                        }
-                        aria-label={`Endpunkte Frage ${idx + 1}`}
-                        className="w-28 accent-[#0d9488] cursor-pointer"
-                      />
-                      <span className="font-mono text-xs font-bold tabular-nums">
-                        {ev.effectivePoints} Pkt.
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Single & Multiple Choice Review */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="space-y-2.5">
-                <h5 className="text-sm font-bold text-[#0b2545]">
-                  Single Choice Auswertung
-                </h5>
-                {activeVariant.singleChoice.map((q, idx) => {
-                  const chosen = singleAnswers[q.id];
-                  const ok = chosen === q.correctIndex;
-                  return (
-                    <div
-                      key={q.id}
-                      className={`rounded-xl border p-3.5 text-xs space-y-1 ${
-                        ok
-                          ? 'bg-emerald-50/50 border-emerald-200'
-                          : 'bg-red-50/50 border-red-200'
-                      }`}
-                    >
-                      <div className="font-bold text-[#0b2545]">
-                        {idx + 1}. {q.prompt}
-                      </div>
-                      <div>
-                        Richtig: <strong>{q.options[q.correctIndex]}</strong>
-                      </div>
-                      <div className="text-slate-600">{q.explanation}</div>
-                    </div>
+            {isOpenSectionsOnly ? (
+              <div className="space-y-6">
+                {(
+                  [
+                    { id: 'rechnungen', title: '1. Rechnungen (Rechenweg & Selbstkorrektur)' },
+                    { id: 'theorie', title: '2. Theoriefragen (mit Selbstkorrektur)' },
+                    { id: 'beispiele', title: '3. Praxis- & Alltagsbeispiele (mit Selbstkorrektur)' },
+                  ] as const
+                ).map((sec) => {
+                  const secEvals = scores.openEvaluations.filter(
+                    (ev) => ev.question.section === sec.id
                   );
-                })}
-              </div>
-
-              <div className="space-y-2.5">
-                <h5 className="text-sm font-bold text-[#0b2545]">
-                  Multiple Answer Auswertung
-                </h5>
-                {activeVariant.multipleAnswer.map((q, idx) => {
-                  const chosen = multiAnswers[q.id] || [];
-                  const exactMatch =
-                    chosen.length === q.correctIndices.length &&
-                    q.correctIndices.every((i) => chosen.includes(i));
+                  if (secEvals.length === 0) return null;
                   return (
-                    <div
-                      key={q.id}
-                      className={`rounded-xl border p-3.5 text-xs space-y-1 ${
-                        exactMatch
-                          ? 'bg-emerald-50/50 border-emerald-200'
-                          : 'bg-amber-50/50 border-amber-200'
-                      }`}
-                    >
-                      <div className="font-bold text-[#0b2545]">
-                        {idx + 1}. {q.prompt}
-                      </div>
-                      <div>
-                        Richtige Aussagen:{' '}
-                        <strong>
-                          {q.correctIndices.map((i) => q.options[i]).join(' · ')}
-                        </strong>
-                      </div>
-                      <div className="text-slate-600">{q.explanation}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Diagram Labeling Review */}
-            <div className="space-y-4 pt-2 border-t border-slate-100">
-              <h5 className="text-sm font-bold text-[#0b2545]">
-                Bilder beschriften · Korrektur
-              </h5>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {activeVariant.diagramTasks.map((task) => {
-                  const taskAnswers = diagramAnswers[task.id] || {};
-                  return (
-                    <div
-                      key={task.id}
-                      className="rounded-xl border border-slate-200 p-4 space-y-3"
-                    >
-                      <div className="text-sm font-bold text-[#0b2545]">
-                        {task.title}
-                      </div>
-                      <BoneDiagramCanvas
-                        task={task}
-                        answers={taskAnswers}
-                        activePinId={null}
-                        onSelectPin={() => {}}
-                        showResults
-                      />
-                      <div className="space-y-1">
-                        {task.pins.map((pin) => {
-                          const ok = taskAnswers[pin.id] === pin.correctLabel;
-                          return (
-                            <div
-                              key={pin.id}
-                              className="flex items-center justify-between gap-2 text-xs py-1"
-                            >
-                              <span className="font-medium text-slate-700">
-                                <span className="font-mono font-bold mr-1.5">
-                                  {pin.number}.
-                                </span>
-                                {pin.correctLabel}
-                              </span>
-                              <span
-                                className={`font-semibold ${
-                                  ok ? 'text-emerald-700' : 'text-red-700'
-                                }`}
-                              >
-                                {ok
-                                  ? 'Richtig'
-                                  : `Deine Wahl: ${taskAnswers[pin.id] || '—'}`}
+                    <div key={sec.id} className="space-y-3">
+                      <h5 className="text-sm font-bold text-[#0b2545]">
+                        {sec.title}
+                      </h5>
+                      {secEvals.map((ev, idx) => (
+                        <div
+                          key={ev.question.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-sm font-bold text-[#0b2545]">
+                              {idx + 1}. {ev.question.prompt}
+                            </p>
+                            <span className="font-mono text-xs font-bold text-[#0d9488] tabular-nums shrink-0">
+                              {ev.effectivePoints}/{ev.question.maxPoints} Pkt.
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            <strong>Deine Antwort:</strong>{' '}
+                            {openAnswers[ev.question.id]?.trim() || 'Keine Eingabe'}
+                          </p>
+                          <p className="text-xs text-slate-800">
+                            <strong className="text-[#0d9488]">Musterlösung:</strong>{' '}
+                            {ev.question.sampleAnswer}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                            <span className="text-xs text-slate-600">
+                              Punkte nach Musterlösung anpassen:
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="range"
+                                min={0}
+                                max={ev.question.maxPoints}
+                                step={0.5}
+                                value={ev.effectivePoints}
+                                onChange={(e) =>
+                                  setOpenManualOverrides((prev) => ({
+                                    ...prev,
+                                    [ev.question.id]: Number(e.target.value),
+                                  }))
+                                }
+                                aria-label={`Endpunkte ${sec.id} Frage ${idx + 1}`}
+                                className="w-28 accent-[#0d9488] cursor-pointer"
+                              />
+                              <span className="font-mono text-xs font-bold tabular-nums">
+                                {ev.effectivePoints} Pkt.
                               </span>
                             </div>
-                          );
-                        })}
-                      </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   );
                 })}
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <h5 className="text-sm font-bold text-[#0b2545]">
+                    Offene Fragen (mit Selbstkorrektur)
+                  </h5>
+                  {scores.openEvaluations.map((ev, idx) => (
+                    <div
+                      key={ev.question.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-bold text-[#0b2545]">
+                          {idx + 1}. {ev.question.prompt}
+                        </p>
+                        <span className="font-mono text-xs font-bold text-[#0d9488] tabular-nums shrink-0">
+                          {ev.effectivePoints}/{ev.question.maxPoints} Pkt.
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        <strong>Deine Antwort:</strong>{' '}
+                        {openAnswers[ev.question.id]?.trim() || 'Keine Eingabe'}
+                      </p>
+                      <p className="text-xs text-slate-800">
+                        <strong className="text-[#0d9488]">Musterlösung:</strong>{' '}
+                        {ev.question.sampleAnswer}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                        <span className="text-xs text-slate-600">
+                          Punkte nach Musterlösung anpassen:
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={0}
+                            max={ev.question.maxPoints}
+                            step={0.5}
+                            value={ev.effectivePoints}
+                            onChange={(e) =>
+                              setOpenManualOverrides((prev) => ({
+                                ...prev,
+                                [ev.question.id]: Number(e.target.value),
+                              }))
+                            }
+                            aria-label={`Endpunkte Frage ${idx + 1}`}
+                            className="w-28 accent-[#0d9488] cursor-pointer"
+                          />
+                          <span className="font-mono text-xs font-bold tabular-nums">
+                            {ev.effectivePoints} Pkt.
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Single & Multiple Choice Review */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="space-y-2.5">
+                    <h5 className="text-sm font-bold text-[#0b2545]">
+                      Single Choice Auswertung
+                    </h5>
+                    {activeVariant.singleChoice.map((q, idx) => {
+                      const chosen = singleAnswers[q.id];
+                      const ok = chosen === q.correctIndex;
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-xl border p-3.5 text-xs space-y-1 ${
+                            ok
+                              ? 'bg-emerald-50/50 border-emerald-200'
+                              : 'bg-red-50/50 border-red-200'
+                          }`}
+                        >
+                          <div className="font-bold text-[#0b2545]">
+                            {idx + 1}. {q.prompt}
+                          </div>
+                          <div>
+                            Richtig: <strong>{q.options[q.correctIndex]}</strong>
+                          </div>
+                          <div className="text-slate-600">{q.explanation}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <h5 className="text-sm font-bold text-[#0b2545]">
+                      Multiple Answer Auswertung
+                    </h5>
+                    {activeVariant.multipleAnswer.map((q, idx) => {
+                      const chosen = multiAnswers[q.id] || [];
+                      const exactMatch =
+                        chosen.length === q.correctIndices.length &&
+                        q.correctIndices.every((i) => chosen.includes(i));
+                      return (
+                        <div
+                          key={q.id}
+                          className={`rounded-xl border p-3.5 text-xs space-y-1 ${
+                            exactMatch
+                              ? 'bg-emerald-50/50 border-emerald-200'
+                              : 'bg-amber-50/50 border-amber-200'
+                          }`}
+                        >
+                          <div className="font-bold text-[#0b2545]">
+                            {idx + 1}. {q.prompt}
+                          </div>
+                          <div>
+                            Richtige Aussagen:{' '}
+                            <strong>
+                              {q.correctIndices.map((i) => q.options[i]).join(' · ')}
+                            </strong>
+                          </div>
+                          <div className="text-slate-600">{q.explanation}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Diagram Labeling Review */}
+                <div className="space-y-4 pt-2 border-t border-slate-100">
+                  <h5 className="text-sm font-bold text-[#0b2545]">
+                    Bilder beschriften · Korrektur
+                  </h5>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {activeVariant.diagramTasks.map((task) => {
+                      const taskAnswers = diagramAnswers[task.id] || {};
+                      return (
+                        <div
+                          key={task.id}
+                          className="rounded-xl border border-slate-200 p-4 space-y-3"
+                        >
+                          <div className="text-sm font-bold text-[#0b2545]">
+                            {task.title}
+                          </div>
+                          <BoneDiagramCanvas
+                            task={task}
+                            answers={taskAnswers}
+                            activePinId={null}
+                            onSelectPin={() => {}}
+                            showResults
+                          />
+                          <div className="space-y-1">
+                            {task.pins.map((pin) => {
+                              const ok = taskAnswers[pin.id] === pin.correctLabel;
+                              return (
+                                <div
+                                  key={pin.id}
+                                  className="flex items-center justify-between gap-2 text-xs py-1"
+                                >
+                                  <span className="font-medium text-slate-700">
+                                    <span className="font-mono font-bold mr-1.5">
+                                      {pin.number}.
+                                    </span>
+                                    {pin.correctLabel}
+                                  </span>
+                                  <span
+                                    className={`font-semibold ${
+                                      ok ? 'text-emerald-700' : 'text-red-700'
+                                    }`}
+                                  >
+                                    {ok
+                                      ? 'Richtig'
+                                      : `Deine Wahl: ${taskAnswers[pin.id] || '—'}`}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Saved Previous Attempts */}
@@ -1650,7 +2066,7 @@ export function PracticeTestModule({
         </motion.button>
 
         <span className="hidden sm:inline text-xs font-mono text-slate-500 tabular-nums">
-          Test-Schritt {currentStepIdx + 1} von {STEP_META.length}
+          Test-Schritt {currentStepIdx + 1} von {activeStepMeta.length}
         </span>
 
         {step !== 'result' ? (
@@ -1661,7 +2077,7 @@ export function PracticeTestModule({
             className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 min-h-[46px] rounded-xl bg-[#0b2545] hover:bg-[#133868] text-white text-xs sm:text-sm font-semibold cursor-pointer shadow-xs"
           >
             <span className="truncate">
-              {currentStepIdx === STEP_META.length - 2
+              {currentStepIdx === activeStepMeta.length - 1 - 1
                 ? 'Auswerten & Note'
                 : 'Nächster Schritt'}
             </span>

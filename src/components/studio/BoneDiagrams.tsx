@@ -28,6 +28,14 @@ export function BoneDiagramCanvas({
   const isCirculationVasa = task.diagram === 'circulation_vasa';
   const isVesselLayers = task.diagram === 'vessel_layers';
   const isCapillaryTypes = task.diagram === 'capillary_types';
+  const isOscPendulum = task.diagram === 'oscillation_pendulum';
+  const isOscSineCurve = task.diagram === 'oscillation_sine_curve';
+  const isOscPendulumTypes = task.diagram === 'oscillation_pendulum_types';
+  const isHeartLayersChambers = task.diagram === 'heart_layers_chambers';
+  const isHeartVessels = task.diagram === 'heart_vessels';
+  const isHeartValves = task.diagram === 'heart_valves';
+  const isHeartConduction = task.diagram === 'heart_conduction';
+  const isHeartCoronaryCycle = task.diagram === 'heart_coronary_cycle';
 
   return (
     <div className="relative w-full bg-[#f8fafc] border border-slate-200 rounded-2xl overflow-hidden select-none">
@@ -585,6 +593,398 @@ export function BoneDiagramCanvas({
           <circle cx="492" cy="230" r="36" fill="none" stroke="#4338ca" strokeWidth="4.5" strokeDasharray="10 8" />
           <circle cx="492" cy="230" r="26" fill="#fee2e2" stroke="#dc2626" strokeWidth="4" strokeDasharray="9 9" />
         </svg>
+      ) : isOscPendulum ? (
+        <svg
+          viewBox="0 0 600 320"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Schematische Darstellung des Fadenpendels mit Umkehrpunkten, Ruhelage, Amplitude und Rückstellkraft"
+        >
+          {/* Drafting Grid */}
+          <g stroke="#e2e8f0" strokeWidth="0.7">
+            <line x1="150" y1="0" x2="150" y2="320" />
+            <line x1="300" y1="0" x2="300" y2="320" />
+            <line x1="450" y1="0" x2="450" y2="320" />
+            <line x1="0" y1="100" x2="600" y2="100" />
+            <line x1="0" y1="220" x2="600" y2="220" />
+          </g>
+
+          {/* Ceiling Support */}
+          <rect x="210" y="18" width="180" height="14" rx="5" fill="#0b2545" />
+          <circle cx="300" cy="34" r="5" fill="#d97706" />
+
+          {/* Vertical Equilibrium Axis */}
+          <line x1="300" y1="34" x2="300" y2="262" stroke="#64748b" strokeWidth="1.8" strokeDasharray="6 4" />
+          <circle cx="300" cy="232" r="20" fill="#e2e8f0" fillOpacity="0.6" stroke="#64748b" strokeWidth="1.5" strokeDasharray="3 3" />
+
+          {/* Left Turning Point */}
+          <line x1="300" y1="34" x2="128" y2="206" stroke="#94a3b8" strokeWidth="2" strokeDasharray="5 4" />
+          <circle cx="128" cy="206" r="22" fill="#f1f5f9" stroke="#64748b" strokeWidth="2" strokeDasharray="4 3" />
+
+          {/* Right Turning Point (Active Bob) */}
+          <line x1="300" y1="34" x2="472" y2="206" stroke="#0b2545" strokeWidth="3.2" strokeLinecap="round" />
+          <circle cx="472" cy="206" r="22" fill="#0d9488" stroke="#0b2545" strokeWidth="2.5" />
+
+          {/* Swing Arc */}
+          <path d="M 128 206 Q 300 282 472 206" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeDasharray="4 4" />
+
+          {/* Length Brace on Left */}
+          <line x1="286" y1="42" x2="216" y2="114" stroke="#0284c7" strokeWidth="2.5" />
+
+          {/* Amplitude Bracket */}
+          <line x1="300" y1="282" x2="472" y2="282" stroke="#d97706" strokeWidth="2.8" />
+          <polygon points="472,277 482,282 472,287" fill="#d97706" />
+
+          {/* Restoring Force Arrow back toward equilibrium */}
+          <line x1="454" y1="224" x2="404" y2="246" stroke="#dc2626" strokeWidth="3.2" strokeLinecap="round" />
+          <polygon points="402,240 392,250 406,251" fill="#dc2626" />
+        </svg>
+      ) : isOscSineCurve ? (
+        <svg
+          viewBox="0 0 600 320"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Harmonisches Auslenkungs-Zeit-Diagramm s(t) mit Amplitude, Periodendauer und Extremwerten"
+        >
+          <rect x="20" y="16" width="560" height="288" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+          {/* Axes */}
+          <line x1="76" y1="44" x2="76" y2="284" stroke="#0b2545" strokeWidth="2" />
+          <line x1="76" y1="166" x2="554" y2="166" stroke="#0b2545" strokeWidth="2" />
+          <polygon points="554,161 564,166 554,171" fill="#0b2545" />
+          <text x="556" y="184" textAnchor="end" fontSize="11" fontWeight="700" fill="#0b2545">t</text>
+          <text x="64" y="48" textAnchor="end" fontSize="11" fontWeight="700" fill="#0b2545">s(t)</text>
+
+          {/* Guide Lines +ŝ and -ŝ */}
+          <line x1="76" y1="70" x2="540" y2="70" stroke="#e2e8f0" strokeWidth="1.3" strokeDasharray="4 4" />
+          <line x1="76" y1="262" x2="540" y2="262" stroke="#e2e8f0" strokeWidth="1.3" strokeDasharray="4 4" />
+          <text x="68" y="74" textAnchor="end" fontSize="10.5" fontWeight="700" fill="#0d9488">+ŝ</text>
+          <text x="68" y="266" textAnchor="end" fontSize="10.5" fontWeight="700" fill="#d97706">-ŝ</text>
+
+          {/* Period T span bracket top */}
+          <line x1="90" y1="38" x2="466" y2="38" stroke="#0284c7" strokeWidth="2.4" />
+          <line x1="90" y1="32" x2="90" y2="166" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="3 3" />
+          <line x1="466" y1="32" x2="466" y2="166" stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="3 3" />
+
+          {/* Clean Sine Curve from x=90 (t=0) over one period of 376px (ends x=466), continuing to x=530 */}
+          <path
+            d="M 90 166 C 122 166, 152 70, 184 70 C 216 70, 246 166, 278 166 C 310 166, 340 262, 372 262 C 404 262, 434 166, 466 166 C 490 166, 514 96, 534 74"
+            fill="none"
+            stroke="#0d9488"
+            strokeWidth="3.8"
+            strokeLinecap="round"
+          />
+
+          {/* Amplitude vertical arrow at T/4 (x=184) */}
+          <line x1="184" y1="166" x2="184" y2="74" stroke="#d97706" strokeWidth="2.2" strokeDasharray="3 2" />
+        </svg>
+      ) : isOscPendulumTypes ? (
+        <svg
+          viewBox="0 0 600 320"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Vergleich von Federpendel, Fadenpendel und mechanischer Seilwelle"
+        >
+          {/* 3 Panels */}
+          <rect x="16" y="16" width="180" height="288" rx="14" fill="#ecfdf5" stroke="#0d9488" strokeWidth="1.6" />
+          <rect x="210" y="16" width="180" height="288" rx="14" fill="#fffbeb" stroke="#d97706" strokeWidth="1.6" />
+          <rect x="404" y="16" width="180" height="288" rx="14" fill="#eff6ff" stroke="#0284c7" strokeWidth="1.6" />
+
+          <text x="106" y="38" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#065f46">FEDERPENDEL</text>
+          <text x="300" y="38" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#92400e">FADENPENDEL</text>
+          <text x="494" y="38" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#075985">SEILWELLE</text>
+
+          {/* Panel 1: Spring Pendulum */}
+          <rect x="66" y="56" width="80" height="10" rx="3" fill="#0b2545" />
+          <path
+            d="M 106 66 L 106 78 L 122 86 L 90 98 L 122 110 L 90 122 L 122 134 L 90 146 L 106 156 L 106 178"
+            fill="none"
+            stroke="#0b2545"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          <rect x="78" y="178" width="56" height="54" rx="10" fill="#0d9488" stroke="#0b2545" strokeWidth="2.2" />
+          <text x="106" y="278" textAnchor="middle" fontSize="10" fontWeight="700" fill="#065f46">T = 2π·√(m/D)</text>
+
+          {/* Panel 2: Thread Pendulum */}
+          <rect x="260" y="56" width="80" height="10" rx="3" fill="#0b2545" />
+          <line x1="300" y1="66" x2="300" y2="210" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="4 4" />
+          <line x1="300" y1="66" x2="346" y2="200" stroke="#0b2545" strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="346" cy="212" r="20" fill="#d97706" stroke="#0b2545" strokeWidth="2.2" />
+          <text x="300" y="278" textAnchor="middle" fontSize="10" fontWeight="700" fill="#92400e">T = 2π·√(l/g)</text>
+
+          {/* Panel 3: Rope Wave */}
+          <line x1="422" y1="168" x2="568" y2="168" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="4 4" />
+          <path d="M 432 80 L 552 80" stroke="#0284c7" strokeWidth="2.4" />
+          <polygon points="552,75 562,80 552,85" fill="#0284c7" />
+          <path
+            d="M 422 168 Q 458 112 494 168 T 566 168"
+            fill="none"
+            stroke="#0b2545"
+            strokeWidth="3"
+          />
+          <line x1="494" y1="126" x2="494" y2="232" stroke="#d97706" strokeWidth="2" strokeDasharray="3 3" />
+          <circle cx="494" cy="204" r="9" fill="#d97706" stroke="#0b2545" strokeWidth="2" />
+          <text x="494" y="278" textAnchor="middle" fontSize="10" fontWeight="700" fill="#075985">Energie ≠ Materie</text>
+        </svg>
+      ) : isHeartLayersChambers ? (
+        <svg
+          viewBox="0 0 600 380"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Herzwandschichten und vier Herzhöhlen mit Septum"
+        >
+          {/* Left Panel: Coronal 4-Chamber Cross-Section */}
+          <text x="210" y="26" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#0b2545">
+            HERZHÖHLEN &amp; SEPTUM (LÄNGSSCHNITT)
+          </text>
+          {/* Pericardial sac outline */}
+          <path
+            d="M 104 92 C 74 148, 86 254, 174 320 C 234 364, 336 364, 378 292 C 414 232, 398 118, 342 82 C 284 44, 152 46, 104 92 Z"
+            fill="#fef3c7"
+            fillOpacity="0.45"
+            stroke="#0d9488"
+            strokeWidth="2.4"
+            strokeDasharray="6 3"
+          />
+          {/* Muscular Heart Myocardium Silhouette (clearly thicker on left side) */}
+          <path
+            d="M 118 102 C 92 152, 102 246, 182 308 C 236 350, 326 348, 364 284 C 394 230, 382 126, 334 94 C 282 58, 160 60, 118 102 Z"
+            fill="#fda4af"
+            stroke="#9f1239"
+            strokeWidth="2.5"
+          />
+          {/* Right Atrium (viewer's left top) */}
+          <path
+            d="M 136 108 C 122 132, 130 162, 176 164 C 208 164, 224 144, 218 116 C 212 90, 156 84, 136 108 Z"
+            fill="#dbeafe"
+            stroke="#1d4ed8"
+            strokeWidth="2"
+          />
+          {/* Right Ventricle (viewer's left bottom - thinner myocardium) */}
+          <path
+            d="M 142 184 C 132 232, 168 286, 222 306 C 244 314, 256 296, 254 252 L 246 184 Z"
+            fill="#bfdbfe"
+            stroke="#1d4ed8"
+            strokeWidth="2"
+          />
+          {/* Septum muscular band */}
+          <path
+            d="M 248 160 L 288 160 L 296 312 C 276 324, 258 318, 256 294 Z"
+            fill="#f43f5e"
+            fillOpacity="0.65"
+            stroke="#881337"
+            strokeWidth="1.8"
+          />
+          {/* Left Atrium (viewer's right top) */}
+          <path
+            d="M 294 108 C 288 140, 304 162, 336 162 C 368 162, 376 132, 360 104 C 344 82, 302 84, 294 108 Z"
+            fill="#fee2e2"
+            stroke="#dc2626"
+            strokeWidth="2"
+          />
+          {/* Left Ventricle (viewer's right bottom - thick outer wall!) */}
+          <path
+            d="M 296 182 L 352 182 C 360 238, 340 294, 302 306 L 298 250 Z"
+            fill="#fecaca"
+            stroke="#dc2626"
+            strokeWidth="2.2"
+          />
+          <text x="122" y="352" fontSize="9.5" fontWeight="700" fill="#1d4ed8">Rechte Seite (O₂-arm)</text>
+          <text x="278" y="352" fontSize="9.5" fontWeight="700" fill="#be123c">Linke Seite (O₂-reich · dickes Myokard)</text>
+
+          {/* Right Panel: Herzwandschichten Zoom Strip (innen -> außen) */}
+          <rect x="424" y="42" width="160" height="296" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.6" />
+          <text x="504" y="62" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#0b2545">HERZWAND (INNEN → AUSSEN)</text>
+          <rect x="442" y="74" width="124" height="42" rx="8" fill="#ffe4e6" stroke="#e11d48" strokeWidth="1.8" />
+          <text x="504" y="133" textAnchor="middle" fontSize="9" fontWeight="700" fill="#881337">Innenhaut am Blut</text>
+
+          <rect x="442" y="156" width="124" height="44" rx="8" fill="#fda4af" stroke="#be123c" strokeWidth="2" />
+          <text x="504" y="217" textAnchor="middle" fontSize="9" fontWeight="700" fill="#881337">Kräftige Muskelschicht</text>
+
+          <rect x="442" y="240" width="124" height="44" rx="8" fill="#fef3c7" stroke="#0d9488" strokeWidth="1.8" />
+          <text x="504" y="301" textAnchor="middle" fontSize="9" fontWeight="700" fill="#065f46">Außenhaut &amp; Herzbeutel</text>
+        </svg>
+      ) : isHeartVessels ? (
+        <svg
+          viewBox="0 0 600 380"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Große Herzgefäße: Hohlvenen, Aorta, Pulmonalarterien und Pulmonalvenen"
+        >
+          {/* Vena cava superior & inferior (O2-arm, blue) */}
+          <path d="M 168 38 L 204 38 L 204 148 L 168 148 Z" fill="#3b82f6" stroke="#1e3a8a" strokeWidth="2" />
+          <path d="M 168 258 L 204 258 L 204 352 L 168 352 Z" fill="#2563eb" stroke="#1e3a8a" strokeWidth="2" />
+
+          {/* Aorta arch + branches + descending abdominal aorta (O2-reich, crimson) */}
+          <path d="M 272 28 L 292 28 L 292 66 L 272 66 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.8" />
+          <path d="M 308 22 L 328 22 L 328 62 L 308 62 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.8" />
+          <path d="M 346 28 L 366 28 L 366 68 L 346 68 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.8" />
+          <path
+            d="M 254 164 C 254 62, 362 56, 366 130 L 366 356 L 326 356 L 326 136 C 324 102, 294 102, 294 164 Z"
+            fill="#ef4444"
+            stroke="#7f1d1d"
+            strokeWidth="2.2"
+          />
+
+          {/* Heart Muscle Body */}
+          <path
+            d="M 162 142 C 138 196, 154 274, 232 318 C 294 354, 384 334, 404 256 C 418 196, 386 136, 326 128 C 254 120, 186 116, 162 142 Z"
+            fill="#fecdd3"
+            stroke="#9f1239"
+            strokeWidth="2.4"
+          />
+
+          {/* Pulmonary Artery Trunk & Left/Right branches (purple-blue) */}
+          <path
+            d="M 264 202 L 264 134 L 116 134 L 116 156 L 242 156 L 468 156 L 468 134 L 296 134 L 296 202 Z"
+            fill="#7c3aed"
+            fillOpacity="0.82"
+            stroke="#4c1d95"
+            strokeWidth="2"
+          />
+
+          {/* Right & Left Pulmonary Veins (oxygenated red) */}
+          <path d="M 96 196 L 166 196 L 166 216 L 96 216 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.8" />
+          <path d="M 392 198 L 486 198 L 486 220 L 392 220 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.8" />
+
+          {/* Legend */}
+          <rect x="24" y="24" width="12" height="12" rx="3" fill="#2563eb" />
+          <text x="42" y="34" fontSize="10" fontWeight="700" fill="#1e3a8a">O₂-armes Blut</text>
+          <rect x="24" y="44" width="12" height="12" rx="3" fill="#dc2626" />
+          <text x="42" y="54" fontSize="10" fontWeight="700" fill="#7f1d1d">O₂-reiches Blut</text>
+        </svg>
+      ) : isHeartValves ? (
+        <svg
+          viewBox="0 0 600 380"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Die vier Herzklappen in Aufsicht sowie Segelklappe mit Sehnenfäden und Papillarmuskeln"
+        >
+          {/* Left Panel: Valve Plane (Aufsicht) */}
+          <rect x="16" y="18" width="320" height="344" rx="16" fill="#fff7ed" stroke="#fed7aa" strokeWidth="1.6" />
+          <text x="176" y="40" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#0b2545">
+            KLAPPENEBENE (AUFSICHT)
+          </text>
+          <ellipse cx="176" cy="202" rx="136" ry="136" fill="#fecdd3" stroke="#9f1239" strokeWidth="2.4" />
+
+          {/* Pulmonal valve (left anterior) */}
+          <circle cx="114" cy="156" r="32" fill="#fef3c7" stroke="#1e3a8a" strokeWidth="2.2" />
+          <path d="M 114 124 L 114 156 M 114 156 L 86 172 M 114 156 L 142 172" stroke="#78350f" strokeWidth="2" />
+
+          {/* Aortic valve (central semilunar) */}
+          <circle cx="186" cy="178" r="34" fill="#fef3c7" stroke="#991b1b" strokeWidth="2.2" />
+          <path d="M 186 144 L 186 178 M 186 178 L 158 196 M 186 178 L 214 196" stroke="#78350f" strokeWidth="2" />
+
+          {/* Tricuspid valve (3 cusps, upper right) */}
+          <ellipse cx="222" cy="100" rx="48" ry="34" fill="#fef9c3" stroke="#1e3a8a" strokeWidth="2.2" />
+          <path d="M 178 96 Q 214 106 266 96 M 222 66 L 222 100" stroke="#78350f" strokeWidth="2" fill="none" />
+
+          {/* Mitral valve (2 cusps, lower right) */}
+          <ellipse cx="248" cy="264" rx="46" ry="38" fill="#fef9c3" stroke="#991b1b" strokeWidth="2.2" />
+          <path d="M 206 254 Q 248 278 290 256" stroke="#78350f" strokeWidth="2.2" fill="none" />
+
+          {/* Right Panel: AV Valve Mechanics (Sehnenfäden & Papillarmuskel) */}
+          <rect x="352" y="18" width="232" height="344" rx="16" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.6" />
+          <text x="468" y="40" textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#0b2545">
+            SEGELKLAPPEN-MECHANIK
+          </text>
+          {/* Ventricle walls */}
+          <path d="M 382 88 L 382 328 L 554 328 L 554 88" fill="#ffe4e6" stroke="#9f1239" strokeWidth="3" />
+          {/* Closed / taut AV leaflets */}
+          <path d="M 384 114 Q 442 78 468 124 Q 494 78 552 114" fill="#fb7185" stroke="#881337" strokeWidth="2.4" />
+          {/* Chordae tendineae */}
+          <g stroke="#0b2545" strokeWidth="1.8">
+            <line x1="422" y1="112" x2="438" y2="254" />
+            <line x1="444" y1="118" x2="444" y2="254" />
+            <line x1="464" y1="124" x2="452" y2="254" />
+            <line x1="478" y1="122" x2="492" y2="254" />
+            <line x1="504" y1="116" x2="500" y2="254" />
+            <line x1="526" y1="112" x2="508" y2="254" />
+          </g>
+          {/* Papillary muscles */}
+          <path d="M 418 328 L 434 252 Q 446 244 456 254 L 468 328 Z" fill="#e11d48" stroke="#881337" strokeWidth="2" />
+          <path d="M 480 328 L 490 254 Q 500 244 512 252 L 528 328 Z" fill="#e11d48" stroke="#881337" strokeWidth="2" />
+        </svg>
+      ) : isHeartConduction ? (
+        <svg
+          viewBox="0 0 600 380"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Erregungsleitungssystem des Herzens: Sinusknoten bis Purkinje-Fasern"
+        >
+          {/* Heart outline */}
+          <path
+            d="M 160 88 C 120 144, 134 260, 224 316 C 288 356, 396 344, 424 262 C 446 196, 420 100, 356 76 C 296 52, 198 54, 160 88 Z"
+            fill="#fff1f2"
+            stroke="#9f1239"
+            strokeWidth="2.5"
+          />
+          {/* Right & Left chambers subtle backdrop */}
+          <path d="M 178 96 C 162 130, 174 166, 224 164 L 244 102 Z" fill="#dbeafe" fillOpacity="0.85" />
+          <path d="M 176 184 C 164 238, 206 292, 266 308 L 274 184 Z" fill="#bfdbfe" fillOpacity="0.85" />
+          <path d="M 326 184 L 386 184 C 394 244, 366 298, 326 308 Z" fill="#fecaca" fillOpacity="0.85" />
+
+          {/* Sinoatrial (Sinus) Node */}
+          <circle cx="204" cy="102" r="22" fill="#facc15" stroke="#92400e" strokeWidth="2.5" />
+          {/* Internodal tracts -> AV Node */}
+          <path d="M 218 118 Q 232 142 246 154" fill="none" stroke="#eab308" strokeWidth="3.5" strokeDasharray="5 3" />
+          {/* AV Node */}
+          <ellipse cx="252" cy="160" rx="14" ry="18" fill="#facc15" stroke="#92400e" strokeWidth="2.4" />
+          {/* Bundle of His */}
+          <path d="M 264 164 L 306 174" fill="none" stroke="#eab308" strokeWidth="6" strokeLinecap="round" />
+          {/* Right Bundle Branch */}
+          <path d="M 304 174 Q 266 216 246 250 T 274 316" fill="none" stroke="#eab308" strokeWidth="4.2" strokeLinecap="round" />
+          {/* Left Bundle Branch */}
+          <path d="M 306 174 Q 338 214 354 246 T 326 318" fill="none" stroke="#eab308" strokeWidth="4.5" strokeLinecap="round" />
+          {/* Purkinje Fibers outer walls */}
+          <path d="M 274 316 Q 210 306 176 232 M 326 318 Q 378 302 396 226" fill="none" stroke="#d97706" strokeWidth="3" strokeDasharray="4 3" />
+          <text x="300" y="360" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#92400e">
+            Reizweiterleitung: Sinusknoten → AV-Knoten → His-Bündel → Kammerschenkel → Purkinje-Fasern
+          </text>
+        </svg>
+      ) : isHeartCoronaryCycle ? (
+        <svg
+          viewBox="0 0 600 380"
+          className="w-full h-auto block"
+          role="img"
+          aria-label="Herzkranzgefäße und Koronarvenensinus von vorn und hinten"
+        >
+          {/* Left Panel: Anterior Coronary Arteries */}
+          <rect x="14" y="16" width="276" height="348" rx="16" fill="#fff5f5" stroke="#fecdd3" strokeWidth="1.6" />
+          <text x="152" y="38" textAnchor="middle" fontSize="10" fontWeight="800" fill="#881337">
+            VORDERANSICHT (KORONARARTERIEN)
+          </text>
+          <path
+            d="M 90 120 C 72 178, 92 276, 198 320 C 244 336, 266 272, 254 206 C 244 150, 212 106, 152 102 C 118 100, 98 106, 90 120 Z"
+            fill="#fda4af"
+            stroke="#9f1239"
+            strokeWidth="2.2"
+          />
+          {/* Aorta stub */}
+          <path d="M 142 62 L 178 62 L 178 106 L 142 106 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.8" />
+          {/* Right Coronary Artery */}
+          <path d="M 144 108 Q 108 128 96 156 T 118 242" fill="none" stroke="#dc2626" strokeWidth="4" strokeLinecap="round" />
+          {/* Left Coronary Artery + branches */}
+          <path d="M 176 108 Q 204 122 216 140 L 204 260 M 216 140 L 244 204" fill="none" stroke="#dc2626" strokeWidth="4" strokeLinecap="round" />
+
+          {/* Right Panel: Posterior Coronary Veins & Sinus Coronarius */}
+          <rect x="310" y="16" width="276" height="348" rx="16" fill="#eff6ff" stroke="#bfdbfe" strokeWidth="1.6" />
+          <text x="448" y="38" textAnchor="middle" fontSize="10" fontWeight="800" fill="#1e3a8a">
+            HINTERANSICHT (HERZVENEN &amp; SINUS)
+          </text>
+          <path
+            d="M 358 118 C 344 176, 366 276, 444 318 C 510 342, 548 264, 536 196 C 526 142, 492 104, 428 102 C 388 100, 368 106, 358 118 Z"
+            fill="#fecaca"
+            stroke="#9f1239"
+            strokeWidth="2.2"
+          />
+          {/* Sinus coronarius wide blue band */}
+          <path d="M 366 186 Q 430 218 506 198" fill="none" stroke="#1d4ed8" strokeWidth="9" strokeLinecap="round" />
+          {/* V. cardiaca magna */}
+          <path d="M 372 178 Q 368 148 394 122 M 372 178 L 412 272" fill="none" stroke="#2563eb" strokeWidth="4.2" strokeLinecap="round" />
+          {/* V. cardiaca media & parva */}
+          <path d="M 454 208 L 444 304 M 498 202 L 516 276" fill="none" stroke="#2563eb" strokeWidth="3.8" strokeLinecap="round" />
+        </svg>
       ) : (
         <svg
           viewBox="0 0 600 260"
@@ -701,7 +1101,7 @@ export function BoneDiagramCanvas({
             transition={{ type: 'spring', stiffness: 420, damping: 22 }}
             style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
             aria-label={`Punkt ${pin.number}${assigned ? `: ${assigned}` : ''}`}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 font-mono text-xs sm:text-sm font-bold shadow-md flex items-center justify-center cursor-pointer transition-colors ${markerStyle}`}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full border-2 font-mono text-xs sm:text-sm font-bold shadow-md flex items-center justify-center cursor-pointer transition-colors ${markerStyle}`}
           >
             {showResults ? (
               isCorrect ? (

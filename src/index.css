@@ -314,4 +314,36 @@
   }
 }
 
+/* Saubere Schulbuch-Darstellung für KaTeX-Formeln & mehrzeilige Rechnungen */
+.katex-display {
+  margin: 0.4rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.2rem 0.1rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.math-school-block .katex-display {
+  text-align: left !important;
+}
+
+.katex-display > .katex,
+.math-school-block .katex-display > .katex {
+  text-align: left !important;
+}
+
+.math-school-block .katex-display > .katex {
+  font-size: 0.92em;
+}
+
+@media (min-width: 640px) {
+  .math-school-block .katex-display > .katex {
+    font-size: 1.02em;
+  }
+}
+
+.katex .mfrac .frac-line {
+  border-bottom-width: 1.25px;
+}
+
 

@@ -195,6 +195,13 @@ function createFallbackSprite(color: string, label: string): SpriteAsset {
   return { canvas: c, width: 128, height: 128 };
 }
 
+export function preloadLoadingBackdrops(): void {
+  if (typeof Image === 'undefined') return;
+  void loadImageElement(GAME_ART_ASSETS.loadingLandscape).catch(() => {});
+  void loadImageElement(GAME_ART_ASSETS.loadingPortrait).catch(() => {});
+  void loadImageElement(GAME_ART_ASSETS.iconSquare).catch(() => {});
+}
+
 export async function preloadAllGameSprites(
   onProgress: (percent: number) => void
 ): Promise<LoadedSprites> {
@@ -245,9 +252,7 @@ export async function preloadAllGameSprites(
   ];
 
   // Also warm up loading backdrops + icons in browser cache silently
-  void loadImageElement(GAME_ART_ASSETS.loadingLandscape).catch(() => {});
-  void loadImageElement(GAME_ART_ASSETS.loadingPortrait).catch(() => {});
-  void loadImageElement(GAME_ART_ASSETS.iconSquare).catch(() => {});
+  preloadLoadingBackdrops();
 
   const result: Partial<LoadedSprites> = {};
   let completed = 0;
@@ -273,40 +278,3 @@ export async function preloadAllGameSprites(
 
   return result as LoadedSprites;
 }
-
-export function preloadLoadingBackdrops(): void {
-  if (typeof window === 'undefined') return;
-  void loadImageElement(GAME_ART_ASSETS.loadingLandscape).catch(() => {});
-  void loadImageElement(GAME_ART_ASSETS.loadingPortrait).catch(() => {});
-  void loadImageElement(GAME_ART_ASSETS.iconBannerWide).catch(() => {});
-  void loadImageElement(GAME_ART_ASSETS.iconSquare).catch(() => {});
-}
-
-export async function loadLoadingBackdrop(
-  isPortrait: boolean,
-  timeoutMs = 2800
-): Promise<boolean> {
-  const src = isPortrait
-    ? GAME_ART_ASSETS.loadingPortrait
-    : GAME_ART_ASSETS.loadingLandscape;
-
-  const imgPromise = loadImageElement(src)
-    .then(async (img) => {
-      if (typeof img.decode === 'function') {
-        try {
-          await img.decode();
-        } catch {
-          // ignore decode errors if image already loaded
-        }
-      }
-      return true;
-    })
-    .catch(() => false);
-
-  const timeoutPromise = new Promise<boolean>((resolve) => {
-    window.setTimeout(() => resolve(false), timeoutMs);
-  });
-
-  return Promise.race([imgPromise, timeoutPromise]);
-}
-

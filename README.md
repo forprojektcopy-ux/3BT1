@@ -32,7 +32,7 @@ Damit sich Mitschüler über deinen Cloudflare-Link mit E-Mail anmelden können,
 2. **Cloudflare-Subdomain autorisieren**:
    - **Authentication → Settings → Authorized domains → Domain hinzufügen**.
    - Dort deine Cloudflare-Domain eintragen (z. B. `dein-projekt.pages.dev`).
-3. **Admin-Account (`gaylordgladiaor@gmail.com`) einrichten**:
+3. **Admin-Account (`cyber.reli29@gmail.com`) einrichten**:
    - Registriere diesen Account einmalig über die Website mit deinem gewünschten Admin-Passwort und bestätige die E-Mail-Adresse (oder lege ihn direkt in **Authentication → Users** in der Firebase Console an und markiere ihn als verifiziert).
    - Danach kannst du unten auf der Login-Seite jederzeit **„Als Admin anmelden“** klicken und dich direkt nur mit deinem Admin-Passwort einloggen.
 4. **Cloud Firestore & Aktivitäts-Statistiken**:

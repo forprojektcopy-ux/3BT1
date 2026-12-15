@@ -2,7 +2,6 @@ import { CURATED_TESTS } from '../constants/tests';
 import { GAME_HIGH_SCORE_PREFIX } from '../game/gameTypes';
 import type { PracticeAttemptRecord } from '../types';
 import { sanitizeCompletedItems } from './validation';
-import { safeGetLocal, safeGetLocalEntries } from './storage';
 
 const PRACTICE_ATTEMPTS_KEY = '3bt1_practice_attempts_v1';
 const FLASHCARD_ROUNDS_KEY = '3bt1_flashcard_rounds_v1';
@@ -28,13 +27,19 @@ export interface ProgressSnapshot {
 }
 
 export function readLocalProgressSnapshot(): ProgressSnapshot {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { gameBestScore: 0, completedItems: [] };
+  }
+
   let bestScore = 0;
   const completed: string[] = [];
 
   try {
     const unitBestScores = new Map<string, number>();
-    for (const [key, rawVal] of safeGetLocalEntries(GAME_HIGH_SCORE_PREFIX)) {
-      const val = Number(rawVal || '0');
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(GAME_HIGH_SCORE_PREFIX)) continue;
+      const val = Number(window.localStorage.getItem(key) || '0');
       if (Number.isFinite(val) && val > 0) {
         const clamped = Math.min(Math.floor(val), 1_000_000);
         if (clamped > bestScore) bestScore = clamped;
@@ -52,7 +57,7 @@ export function readLocalProgressSnapshot(): ProgressSnapshot {
   }
 
   try {
-    const rawAttempts = safeGetLocal(PRACTICE_ATTEMPTS_KEY);
+    const rawAttempts = window.localStorage.getItem(PRACTICE_ATTEMPTS_KEY);
     if (rawAttempts) {
       const parsed = JSON.parse(rawAttempts) as PracticeAttemptRecord[];
       if (Array.isArray(parsed)) {
@@ -74,7 +79,7 @@ export function readLocalProgressSnapshot(): ProgressSnapshot {
   }
 
   try {
-    const rawCards = safeGetLocal(FLASHCARD_ROUNDS_KEY);
+    const rawCards = window.localStorage.getItem(FLASHCARD_ROUNDS_KEY);
     if (rawCards) {
       const parsed = JSON.parse(rawCards) as Record<
         string,

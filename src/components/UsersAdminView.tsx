@@ -6,8 +6,10 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Eye,
   Inbox,
   LogIn,
+  PenTool,
   RefreshCw,
   ShieldAlert,
   Timer,
@@ -16,6 +18,7 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   GLOW_STYLES,
+  SUBJECT_MAP,
   TITLE_PRESETS,
 } from '../constants/subjects';
 import type {
@@ -25,6 +28,7 @@ import type {
   DonationItem,
   GlowStyleId,
   ModerationStatus,
+  StudentNoteDoc,
 } from '../types';
 import {
   BLUEPRINT_LIMITS,
@@ -40,9 +44,11 @@ interface UsersAdminViewProps {
   activityLogs: ActivityLogItem[];
   logsLoading: boolean;
   donations?: DonationItem[];
+  studentNotes?: StudentNoteDoc[];
   currentUid: string;
   onRefresh: () => Promise<void>;
   onOpenUserDonations?: (senderUid: string, senderName: string) => void;
+  onOpenStudentNote?: (note: StudentNoteDoc) => void;
   onOpenInbox?: () => void;
   onSaveUser: (
     targetUid: string,
@@ -126,7 +132,9 @@ function UserAdminCard({
   currentUid,
   userLogs,
   userDonations,
+  userNotes,
   onOpenUserDonations,
+  onOpenStudentNote,
   onSaveUser,
   onModerateUser,
 }: {
@@ -134,7 +142,9 @@ function UserAdminCard({
   currentUid: string;
   userLogs: ActivityLogItem[];
   userDonations: DonationItem[];
+  userNotes: StudentNoteDoc[];
   onOpenUserDonations?: (senderUid: string, senderName: string) => void;
+  onOpenStudentNote?: (note: StudentNoteDoc) => void;
   onSaveUser: UsersAdminViewProps['onSaveUser'];
   onModerateUser: UsersAdminViewProps['onModerateUser'];
 }) {
@@ -149,6 +159,7 @@ function UserAdminCard({
   const [modBusy, setModBusy] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
 
   const isBootstrapped =
     entry.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
@@ -297,6 +308,24 @@ function UserAdminCard({
               <span>Gesendet ({userDonations.length})</span>
             </button>
           )}
+
+          {onOpenStudentNote && (
+            <button
+              type="button"
+              disabled={userNotes.length === 0}
+              onClick={() => setShowNotes((prev) => !prev)}
+              className="inline-flex items-center gap-1 min-h-[38px] px-2.5 rounded-lg bg-white border border-[#d8e6df] text-[#0b2545] text-xs font-bold cursor-pointer hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-default"
+            >
+              <PenTool className="w-3.5 h-3.5 text-[#0d9488]" />
+              <span>Mitschriften ({userNotes.length})</span>
+              {userNotes.length > 0 &&
+                (showNotes ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ))}
+            </button>
+          )}
         </div>
 
         {showDetails && (
@@ -321,6 +350,40 @@ function UserAdminCard({
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {showNotes && userNotes.length > 0 && (
+          <div className="pt-2 border-t border-[#d8e6df] space-y-1.5 max-h-56 overflow-y-auto">
+            {userNotes.map((note) => (
+              <div
+                key={`card-note-${note.id}`}
+                className="bg-white rounded-lg px-2.5 py-2 border border-emerald-200 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold text-[#0d9488]">
+                    {SUBJECT_MAP[note.subject]?.label || note.subject} · {note.pageCount}{' '}
+                    {note.pageCount === 1 ? 'Seite' : 'Seiten'}
+                  </div>
+                  <div className="text-xs font-bold text-[#0b2545] truncate">
+                    {note.title}
+                  </div>
+                  <div className="text-[10px] text-slate-400 tabular-nums">
+                    {formatDateTime(note.updatedAtMs)}
+                  </div>
+                </div>
+                {onOpenStudentNote && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenStudentNote(note)}
+                    className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg bg-[#0b2545] hover:bg-[#133868] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>Ansehen</span>
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -490,9 +553,11 @@ export function UsersAdminView({
   activityLogs,
   logsLoading,
   donations = [],
+  studentNotes = [],
   currentUid,
   onRefresh,
   onOpenUserDonations,
+  onOpenStudentNote,
   onOpenInbox,
   onSaveUser,
   onModerateUser,
@@ -523,6 +588,15 @@ export function UsersAdminView({
     }
     return map;
   }, [donations]);
+
+  const notesByUid = useMemo(() => {
+    const map = new Map<string, StudentNoteDoc[]>();
+    for (const n of studentNotes) {
+      if (!map.has(n.ownerUid)) map.set(n.ownerUid, []);
+      map.get(n.ownerUid)!.push(n);
+    }
+    return map;
+  }, [studentNotes]);
 
   const onlineCount = useMemo(
     () =>
@@ -716,7 +790,9 @@ export function UsersAdminView({
                     currentUid={currentUid}
                     userLogs={logsByUid.get(entry.profile.uid) || []}
                     userDonations={donationsByUid.get(entry.profile.uid) || []}
+                    userNotes={notesByUid.get(entry.profile.uid) || []}
                     onOpenUserDonations={onOpenUserDonations}
+                    onOpenStudentNote={onOpenStudentNote}
                     onSaveUser={onSaveUser}
                     onModerateUser={onModerateUser}
                   />

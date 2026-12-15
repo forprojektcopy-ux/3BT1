@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { fetchPublicProfileByUid } from '../services/firestoreService';
-import type { AvatarConfig, ChatMessage, PublicProfile } from '../types';
+import type {
+  AvatarConfig,
+  ChatMessage,
+  PublicProfile,
+  PublicProfileModalTarget,
+} from '../types';
 import { AvatarCanvas } from './AvatarCanvas';
 
 interface PublicProfileModalProps {
-  target: ChatMessage | null;
+  target: PublicProfileModalTarget | ChatMessage | null;
   onClose: () => void;
 }
 
@@ -56,20 +61,26 @@ export function PublicProfileModal({ target, onClose }: PublicProfileModalProps)
 
   if (!target) return null;
 
-  const displayName = remoteProfile?.username || target.authorName;
-  const displayTitle =
-    remoteProfile?.titleText !== undefined ? remoteProfile.titleText : target.authorTitle;
-  const displayTitleGlow =
-    remoteProfile?.titleGlow || target.authorTitleGlow || 'glow-cyber';
+  const fallbackProfile =
+    'localProfileFallback' in target ? target.localProfileFallback ?? null : null;
+  const effectiveProfile = remoteProfile ?? fallbackProfile;
 
-  const avatarConfig: AvatarConfig = remoteProfile
+  const displayName = effectiveProfile?.username || target.authorName;
+  const displayTitle =
+    effectiveProfile?.titleText !== undefined
+      ? effectiveProfile.titleText
+      : target.authorTitle;
+  const displayTitleGlow =
+    effectiveProfile?.titleGlow || target.authorTitleGlow || 'glow-cyber';
+
+  const avatarConfig: AvatarConfig = effectiveProfile
     ? {
-        avatarMode: remoteProfile.avatarMode,
-        avatarOutfit: remoteProfile.avatarOutfit,
-        avatarHair: remoteProfile.avatarHair,
-        avatarEyes: remoteProfile.avatarEyes,
-        avatarMouth: remoteProfile.avatarMouth,
-        avatarPortraitId: remoteProfile.avatarPortraitId,
+        avatarMode: effectiveProfile.avatarMode,
+        avatarOutfit: effectiveProfile.avatarOutfit,
+        avatarHair: effectiveProfile.avatarHair,
+        avatarEyes: effectiveProfile.avatarEyes,
+        avatarMouth: effectiveProfile.avatarMouth,
+        avatarPortraitId: effectiveProfile.avatarPortraitId,
       }
     : {
         avatarMode: target.avatarMode,
@@ -81,11 +92,11 @@ export function PublicProfileModal({ target, onClose }: PublicProfileModalProps)
       };
 
   const gamePoints =
-    typeof remoteProfile?.gameBestScore === 'number'
-      ? Math.max(0, Math.floor(remoteProfile.gameBestScore))
+    typeof effectiveProfile?.gameBestScore === 'number'
+      ? Math.max(0, Math.floor(effectiveProfile.gameBestScore))
       : 0;
-  const completedItems = Array.isArray(remoteProfile?.completedItems)
-    ? remoteProfile.completedItems
+  const completedItems = Array.isArray(effectiveProfile?.completedItems)
+    ? effectiveProfile.completedItems
     : [];
 
   return (

@@ -1057,9 +1057,11 @@ export const BONE_LEARNING_UNIT: LearningUnitContent = {
   videoUrl: '/assets/aistudio/Die_R_stung_unseres_K_rpers_c5533ce2.mp4',
   videoNote:
     'Das Erklärvideo „Die Rüstung unseres Körpers“ ist hier fest eingebettet. Alternativ kannst du im Tab „Folien-Video“ die 12 Folien synchron mit Audio abspielen.',
+  mediaExternalUrl: 'https://notebooklm.link.google/RgAEht0D9WpL',
+  mediaExternalLabel: 'Audio, Video & Mindmap 1:1 in NotebookLM öffnen',
   slides: BONE_POWERPOINT_SLIDES,
-  mindmapExternalUrl: 'https://notebooklm.link.google/ugVUMix8CXi0',
-  mindmapExternalLabel: 'Original-Mindmap in NotebookLM öffnen',
+  mindmapExternalUrl: 'https://notebooklm.link.google/RgAEht0D9WpL',
+  mindmapExternalLabel: 'Audio, Video & Mindmap 1:1 in NotebookLM öffnen',
   mindmapRoot: {
     id: 'root',
     title: 'Aufbau & Funktion unserer Knochen',
@@ -1435,7 +1437,7 @@ export const BONE_LEARNING_UNIT: LearningUnitContent = {
       title: "Level 1 · Knochensystem Karteikarten",
       subtitle: "Grün · 55 Original-Karteikarten aus NotebookLM: Basiswissen zu Funktionen, Knochenschichten, Wachstum & Fachbegriffen.",
       badgeLabel: "Leicht",
-      externalUrl: "https://notebooklm.link.google/zJ5b1HmjQ0Av",
+      externalUrl: "https://notebooklm.link.google/T1s0vmKM4f0y",
       cards: [
         {
           id: "e1",
@@ -1719,7 +1721,7 @@ export const BONE_LEARNING_UNIT: LearningUnitContent = {
       title: "Level 2 · Skelettsystem Karteikarten",
       subtitle: "Orange · 50 Original-Karteikarten aus NotebookLM: Zonen, Feinbau, Röntgen-Wachstumsfuge & alle 5 Knochenklassen.",
       badgeLabel: "Mittel",
-      externalUrl: "https://notebooklm.link.google/J8PAiJDvD1Dz",
+      externalUrl: "https://notebooklm.link.google/kakPjFbKKTcYz",
       cards: [
         {
           id: "m1",
@@ -1978,7 +1980,7 @@ export const BONE_LEARNING_UNIT: LearningUnitContent = {
       title: "Level 3 · Knochenlehre Karteikarten",
       subtitle: "Rot · 55 Original-Karteikarten aus NotebookLM: Prüfungsprofi-Detailfragen, Biomechanik, Klinik & Latein-Begriffe.",
       badgeLabel: "Schwer",
-      externalUrl: "https://notebooklm.link.google/j0tEQlwVqEb0",
+      externalUrl: "https://notebooklm.link.google/ae7d9sKonLHm",
       cards: [
         {
           id: "h1",

@@ -1,6 +1,6 @@
 import type { GlowStyleId, SubjectId } from '../types';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'gaylordgladiaor@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'cyber.reli29@gmail.com';
 
 export interface SubjectMeta {
   id: SubjectId;
@@ -37,9 +37,13 @@ export const GLOW_STYLES: { id: GlowStyleId; label: string }[] = [
   { id: 'glow-holo', label: 'Galaxie-Holo (Regenbogen)' },
   { id: 'glow-plasma', label: 'BioTech-Plasma (Neon-Grün)' },
   { id: 'glow-vip', label: 'Rubin-VIP (Pink-Violett)' },
+  { id: 'glow-royal-ruby', label: 'Royal-Rubin (Klassensprecher)' },
+  { id: 'glow-cyber-creator', label: 'Cyber-Creator (Ersteller)' },
 ];
 
 export const TITLE_PRESETS: { text: string; glow: GlowStyleId }[] = [
+  { text: 'KLASSENSPRECHER', glow: 'glow-royal-ruby' },
+  { text: 'ERSTELLER', glow: 'glow-cyber-creator' },
   { text: 'Bio-Genie', glow: 'glow-plasma' },
   { text: 'Labor-Profi', glow: 'glow-cyber' },
   { text: 'Spenden-König', glow: 'glow-gold' },

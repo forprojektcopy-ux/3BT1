@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, RefreshCw, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { SUBJECTS, SUBJECT_MAP } from '../constants/subjects';
 import type { DonationItem, SubjectId } from '../types';
 import { filterDonationsBySubject } from '../utils/validation';
@@ -10,6 +10,7 @@ interface InboxViewProps {
   loading: boolean;
   selectedSenderFilter?: { uid: string; name: string } | null;
   onClearSenderFilter?: () => void;
+  onOpenUploadHub?: () => void;
   onRefresh?: () => Promise<void>;
   onToggleStatus?: (id: string, nextStatus: 'open' | 'done') => Promise<void>;
   onDeleteDonation: (id: string) => Promise<void>;
@@ -44,6 +45,7 @@ export function InboxView({
   loading,
   selectedSenderFilter = null,
   onClearSenderFilter,
+  onOpenUploadHub,
   onRefresh,
   onToggleStatus,
   onDeleteDonation,
@@ -114,17 +116,29 @@ export function InboxView({
             hochgeladen hat ({openCount} offen). Tippe auf ein Foto zum Vergrößern.
           </p>
         </div>
-        {onRefresh && (
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-white text-[#0b2545] font-bold text-sm shadow-sm hover:bg-emerald-50 cursor-pointer shrink-0 self-start sm:self-center disabled:opacity-60"
-          >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>Aktualisieren</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
+          {onOpenUploadHub && (
+            <button
+              type="button"
+              onClick={onOpenUploadHub}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#0b2545] hover:bg-[#133868] text-white font-bold text-sm shadow-sm cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-emerald-300" />
+              <span>MP3 &amp; Upload-Center</span>
+            </button>
+          )}
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-white text-[#0b2545] font-bold text-sm shadow-sm hover:bg-emerald-50 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Aktualisieren</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {selectedSenderFilter && (

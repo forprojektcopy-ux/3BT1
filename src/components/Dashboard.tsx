@@ -2,13 +2,17 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Inbox,
+  Info,
   LogOut,
   MessageCircle,
   Send,
+  Sparkles,
+  Upload,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
+import { SUBJECT_MAP } from '../constants/subjects';
 import { CURATED_TESTS } from '../constants/tests';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -17,11 +21,16 @@ import {
   adminUpdateUserProfile,
   createDonation,
   deleteDonation,
+  deleteStudentNote,
   fetchActivityLogs,
+  fetchAllStudentNotesForAdmin,
   fetchAllUsersForAdmin,
   fetchClassTests,
   fetchDonations,
+  fetchOwnStudentNotes,
+  fetchStudentNotePages,
   logActivity,
+  saveStudentNoteWithPages,
   updateDonationStatus,
   updateOwnProfile,
 } from '../services/firestoreService';
@@ -32,17 +41,24 @@ import type {
   DonationItem,
   GlowStyleId,
   MainView,
+  MitschriftPage,
   ModerationStatus,
+  StudentNoteDoc,
   SubjectId,
   TestItem,
   TourStep,
 } from '../types';
+import { AdminMediaHubView } from './AdminMediaHubView';
+import { AiAssistantWindow } from './AiAssistantWindow';
+import { AiNoticeModal } from './AiNoticeModal';
 import { AvatarCanvas } from './AvatarCanvas';
 import { BrandLogo } from './BrandLogo';
 import { ChatView } from './ChatView';
 import { DonateView } from './DonateView';
 import { InboxView } from './InboxView';
 import { MascotAvatar } from './MascotAvatar';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
+import { PlayerTitleBadge } from './PlayerTitleBadge';
 import { ProfileView } from './ProfileView';
 import { TestDetailModal } from './TestDetailModal';
 import { TestsView } from './TestsView';
@@ -50,13 +66,35 @@ import { TourOverlay } from './TourOverlay';
 import { UsersAdminView } from './UsersAdminView';
 import { BioFlyGameModal } from './game/BioFlyGameModal';
 import type { StudioStepId } from './studio/LearningUnitStudio';
+import { MitschriftStudioModal } from './studio/MitschriftStudioModal';
+import {
+  fetchPublicMaterials,
+  type AdminMaterialItem,
+} from '../utils/adminMaterialsStore';
+import {
+  createBlankMitschriftPage,
+  deleteLocalNote,
+  generateNoteId,
+  readLocalNotePages,
+  readLocalNotesList,
+  saveLocalNote,
+} from '../utils/mitschriftStore';
 import { safeGetLocal, safeSetLocal } from '../utils/storage';
 import { preloadLoadingBackdrops } from '../game/spriteLoader';
 
 const DASH_TOUR_SEEN_PREFIX = '3bt1_tour_dash_seen_';
 
 export function Dashboard() {
-  const { user, isEarlyAccess, profile, isAdmin, logout, reloadProfile } = useAuth();
+  const {
+    user,
+    isEarlyAccess,
+    profile,
+    isAdmin,
+    dashboardTourSeen,
+    markDashboardTourSeen,
+    logout,
+    reloadProfile,
+  } = useAuth();
 
   const [activeView, setActiveView] = useState<MainView>('tests');
   const [tests, setTests] = useState<TestItem[]>([]);
@@ -79,14 +117,38 @@ export function Dashboard() {
   const [tourActive, setTourActive] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
   const [gameInitialUnitId, setGameInitialUnitId] = useState<string>('all');
+  const [gameOpenLeaderboard, setGameOpenLeaderboard] = useState(false);
+  const [publicMaterials, setPublicMaterials] = useState<AdminMaterialItem[]>([]);
+  const [aiNoticeOpen, setAiNoticeOpen] = useState(false);
+
+  const [ownNotes, setOwnNotes] = useState<StudentNoteDoc[]>([]);
+  const [classNotes, setClassNotes] = useState<StudentNoteDoc[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [activeMitschrift, setActiveMitschrift] = useState<{
+    note: StudentNoteDoc;
+    pages: MitschriftPage[];
+    readOnly: boolean;
+  } | null>(null);
+
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantCaptureFn, setAssistantCaptureFn] = useState<
+    (() => string | null) | null
+  >(null);
 
   const handleSelectTest = useCallback((test: TestItem, initialStep?: StudioStepId) => {
-    setSelectedTestStep(initialStep || 'media');
+    const hasMedia =
+      !test.unit ||
+      (!test.unit.hideMedia &&
+        (test.unit.slides.length > 0 ||
+          Boolean(test.unit.audioUrl) ||
+          Boolean(test.unit.videoUrl)));
+    setSelectedTestStep(initialStep || (hasMedia ? 'media' : 'summary'));
     setSelectedTest(test);
   }, []);
 
-  const handleLaunchGame = useCallback((unitId?: string) => {
+  const handleLaunchGame = useCallback((unitId?: string, openLeaderboard = false) => {
     setGameInitialUnitId(unitId || 'all');
+    setGameOpenLeaderboard(Boolean(openLeaderboard));
     setGameOpen(true);
   }, []);
 
@@ -152,14 +214,83 @@ export function Dashboard() {
     }
   }, [isAdmin, user]);
 
+  const loadPublicMaterials = useCallback(async () => {
+    const items = await fetchPublicMaterials();
+    setPublicMaterials(items);
+  }, []);
+
+  const loadStudentNotes = useCallback(async () => {
+    const localList = readLocalNotesList();
+    setNotesLoading(true);
+    try {
+      if (!user) {
+        setOwnNotes(localList);
+        setClassNotes([]);
+        return;
+      }
+
+      const [remoteOwn, remoteClass] = await Promise.all([
+        fetchOwnStudentNotes(user.uid).catch(() => [] as StudentNoteDoc[]),
+        isAdmin
+          ? fetchAllStudentNotesForAdmin().catch(() => [] as StudentNoteDoc[])
+          : Promise.resolve([] as StudentNoteDoc[]),
+      ]);
+
+      const mergedById = new Map<string, StudentNoteDoc>();
+      for (const n of remoteOwn) mergedById.set(n.id, n);
+      for (const ln of localList) {
+        if (!ln.ownerUid || ln.ownerUid === user.uid || ln.ownerUid === 'local-early-access') {
+          const existing = mergedById.get(ln.id);
+          if (!existing || (ln.updatedAtMs || 0) > (existing.updatedAtMs || 0)) {
+            mergedById.set(ln.id, ln);
+          }
+        }
+      }
+      const mergedOwn = Array.from(mergedById.values()).sort(
+        (a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0)
+      );
+      setOwnNotes(mergedOwn);
+
+      if (isAdmin) {
+        const mergedClass = new Map<string, StudentNoteDoc>();
+        for (const c of remoteClass) mergedClass.set(c.id, c);
+        for (const o of mergedOwn) {
+          const existing = mergedClass.get(o.id);
+          if (!existing || (o.updatedAtMs || 0) > (existing.updatedAtMs || 0)) {
+            mergedClass.set(o.id, o);
+          }
+        }
+        setClassNotes(
+          Array.from(mergedClass.values()).sort(
+            (a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0)
+          )
+        );
+      } else {
+        setClassNotes([]);
+      }
+    } finally {
+      setNotesLoading(false);
+    }
+  }, [user, isAdmin]);
+
   useEffect(() => {
     preloadLoadingBackdrops();
     void loadTests();
     void loadDonations();
+    void loadPublicMaterials();
+    void loadStudentNotes();
     if (isAdmin && user) {
       void loadAdminUsers();
     }
-  }, [loadTests, loadDonations, loadAdminUsers, isAdmin, user]);
+  }, [
+    loadTests,
+    loadDonations,
+    loadPublicMaterials,
+    loadStudentNotes,
+    loadAdminUsers,
+    isAdmin,
+    user,
+  ]);
 
   useEffect(() => {
     if (!isAdmin || !user) return;
@@ -168,25 +299,47 @@ export function Dashboard() {
     } else if (activeView === 'users') {
       void loadAdminUsers();
       void loadDonations();
+      void loadStudentNotes();
     }
-  }, [activeView, isAdmin, user, loadDonations, loadAdminUsers]);
+  }, [activeView, isAdmin, user, loadDonations, loadAdminUsers, loadStudentNotes]);
 
-  // Auto-start dashboard tutorial immediately on first login on this device
+  // Auto-start dashboard tutorial strictly once per account on first login
   useEffect(() => {
     if ((!user && !isEarlyAccess) || !profile) return;
+    safeSetLocal('3bt1_tour_login_seen', '1');
+
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') return;
 
     const tourKeyId = user?.uid || 'early-access';
     const seenKey = `${DASH_TOUR_SEEN_PREFIX}${tourKeyId}`;
-    if (safeGetLocal(seenKey) === '1') return;
+    const seenLocally = safeGetLocal(seenKey) === '1';
+
+    if (user) {
+      if (dashboardTourSeen) {
+        if (!seenLocally) {
+          safeSetLocal(seenKey, '1');
+        }
+        return;
+      }
+      if (seenLocally) {
+        markDashboardTourSeen();
+        return;
+      }
+    } else if (seenLocally) {
+      return;
+    }
 
     const frame = window.requestAnimationFrame(() => {
+      safeSetLocal(seenKey, '1');
+      if (user) {
+        markDashboardTourSeen();
+      }
       setTourActive(true);
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [user, isEarlyAccess, profile]);
+  }, [user, isEarlyAccess, profile, dashboardTourSeen, markDashboardTourSeen]);
 
   useEffect(() => {
     if (!lightboxSrc) return;
@@ -216,8 +369,8 @@ export function Dashboard() {
         mood: 'thinking',
         view: 'tests',
         prefer: 'bottom',
-        title: 'Nach Fächern filtern',
-        text: 'Filtere blitzschnell nach Anatomie, Biologie, Chemie, Mathe, Deutsch und allen weiteren 3BT1-Fächern.',
+        title: 'Fach wählen & Mitschriften',
+        text: 'Wähle direkt dein Fach – schreibe eigene Tablet-Mitschriften oder öffne Zusammenfassungen, Mindmaps und Probetests.',
       },
       {
         target: '#test-grid',
@@ -256,6 +409,14 @@ export function Dashboard() {
     if (isAdmin) {
       base.push(
         {
+          target: '#nav-upload-btn',
+          mood: 'excited',
+          view: 'tests',
+          prefer: 'bottom',
+          title: 'Admin: MP3 & Material-Upload',
+          text: 'Lade hier MP3-Audios für Lerneinheiten hoch oder lege Dateien und Links für die Klasse ab.',
+        },
+        {
           target: '#nav-inbox-btn',
           mood: 'happy',
           view: 'tests',
@@ -291,6 +452,9 @@ export function Dashboard() {
   const closeDashboardTour = () => {
     const tourKeyId = user?.uid || 'early-access';
     safeSetLocal(`${DASH_TOUR_SEEN_PREFIX}${tourKeyId}`, '1');
+    if (user) {
+      markDashboardTourSeen();
+    }
     setTourActive(false);
   };
 
@@ -426,11 +590,109 @@ export function Dashboard() {
     await loadAdminUsers();
   };
 
+  const handleCreateMitschrift = (subject: SubjectId) => {
+    const subjLabel = SUBJECT_MAP[subject]?.label || subject;
+    const ownerUid = user?.uid || profile.uid || 'local-early-access';
+    const ownerName = profile.username || 'Schüler';
+    const noteId = generateNoteId();
+    const initialPage = createBlankMitschriftPage(1, 'lined');
+    const newNote: StudentNoteDoc = {
+      id: noteId,
+      ownerUid,
+      ownerName,
+      subject,
+      title: `Mitschrift · ${subjLabel}`,
+      pageCount: 1,
+      updatedAtMs: Date.now(),
+    };
+    saveLocalNote(newNote, [initialPage]);
+    setOwnNotes((prev) => [newNote, ...prev.filter((n) => n.id !== noteId)]);
+    setActiveMitschrift({ note: newNote, pages: [initialPage], readOnly: false });
+  };
+
+  const handleOpenMitschrift = async (note: StudentNoteDoc, readOnly = false) => {
+    const localPages = readLocalNotePages(note.id);
+    let pagesToOpen = localPages && localPages.length > 0 ? localPages : null;
+
+    if (user) {
+      try {
+        const remotePages = await fetchStudentNotePages(note.id);
+        if (remotePages.length > 0) {
+          pagesToOpen = remotePages;
+        }
+      } catch {
+        // Fallback smoothly to locally cached pages if Firestore read is unavailable
+      }
+    }
+
+    setActiveMitschrift({
+      note,
+      pages:
+        pagesToOpen && pagesToOpen.length > 0
+          ? pagesToOpen
+          : [createBlankMitschriftPage(1, 'lined')],
+      readOnly,
+    });
+  };
+
+  const handleSaveMitschrift = async (
+    note: StudentNoteDoc,
+    pages: MitschriftPage[]
+  ) => {
+    const ownerUid = user?.uid || note.ownerUid || profile.uid || 'local-early-access';
+    const ownerName = profile.username || note.ownerName || 'Schüler';
+    const updatedLocal: StudentNoteDoc = {
+      ...note,
+      ownerUid,
+      ownerName,
+      pageCount: Math.max(1, pages.length),
+      updatedAtMs: Date.now(),
+    };
+    saveLocalNote(updatedLocal, pages);
+    setOwnNotes((prev) => [updatedLocal, ...prev.filter((n) => n.id !== note.id)]);
+    if (isAdmin) {
+      setClassNotes((prev) => [updatedLocal, ...prev.filter((n) => n.id !== note.id)]);
+    }
+
+    if (user) {
+      try {
+        const savedCloud = await saveStudentNoteWithPages({
+          noteId: note.id,
+          ownerUid,
+          ownerName,
+          subject: note.subject,
+          title: note.title,
+          pages,
+        });
+        saveLocalNote(savedCloud, pages);
+        setOwnNotes((prev) => [savedCloud, ...prev.filter((n) => n.id !== note.id)]);
+        if (isAdmin) {
+          setClassNotes((prev) => [savedCloud, ...prev.filter((n) => n.id !== note.id)]);
+        }
+      } catch {
+        // Keep seamless local draft even when Firestore rules/network reject write
+      }
+    }
+  };
+
+  const handleDeleteMitschrift = async (noteId: string) => {
+    deleteLocalNote(noteId);
+    setOwnNotes((prev) => prev.filter((n) => n.id !== noteId));
+    setClassNotes((prev) => prev.filter((n) => n.id !== noteId));
+    if (user) {
+      try {
+        await deleteStudentNote(noteId);
+      } catch {
+        // Local deletion already done
+      }
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-[#d8e6df]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 shrink-0">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <BrandLogo compact className="shrink-0" />
             <div className="flex items-baseline gap-2">
               <span className="font-display font-extrabold text-[#0b2545] text-base sm:text-lg tracking-tight whitespace-nowrap">
@@ -442,13 +704,50 @@ export function Dashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <PWAInstallButton compact />
+
+            <button
+              type="button"
+              id="nav-assistant-btn"
+              onClick={() => {
+                setAssistantCaptureFn(null);
+                setAssistantOpen((prev) => !prev);
+              }}
+              aria-label="KI-Assistent öffnen"
+              title="KI-Assistent öffnen"
+              className={`inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 px-2 sm:px-3 sm:py-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                assistantOpen
+                  ? 'bg-[#0b2545] text-white border-[#0b2545]'
+                  : 'border-teal-300 bg-teal-50/90 text-[#0b2545] hover:bg-teal-100/80'
+              }`}
+            >
+              <Sparkles
+                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 ${
+                  assistantOpen ? 'text-emerald-300' : 'text-[#0d9488]'
+                }`}
+              />
+              <span className="hidden sm:inline">Assistent</span>
+            </button>
+
+            <button
+              type="button"
+              id="nav-ai-notice-btn"
+              onClick={() => setAiNoticeOpen(true)}
+              aria-label="Hinweis zu KI-Inhalten"
+              title="Hinweis zu KI-Inhalten"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 px-2 sm:px-3 sm:py-1.5 rounded-full border border-amber-300 bg-amber-50/85 text-[#0b2545] text-xs font-bold hover:bg-amber-100/80 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Info className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-700 shrink-0" />
+              <span className="hidden sm:inline">Hinweis</span>
+            </button>
+
             <button
               type="button"
               id="mascot-nav-btn"
               onClick={() => setTourActive(true)}
               aria-label="Tutorial starten"
-              className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] sm:min-h-0 px-2 sm:pl-1.5 sm:pr-3 sm:py-1 rounded-full border border-emerald-300 bg-emerald-50/80 text-[#0b2545] text-xs font-bold hover:bg-emerald-100/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] sm:min-w-0 sm:min-h-0 px-2 sm:pl-1.5 sm:pr-3 sm:py-1 rounded-full border border-emerald-300 bg-emerald-50/80 text-[#0b2545] text-xs font-bold hover:bg-emerald-100/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span className="w-6 h-6 rounded-full bg-white border border-emerald-200 flex items-center justify-center overflow-hidden shrink-0">
                 <MascotAvatar mood="happy" className="w-5 h-5" />
@@ -460,24 +759,23 @@ export function Dashboard() {
               type="button"
               id="nav-profile-pill"
               onClick={() => setActiveView('profile')}
-              className={`inline-flex items-center gap-2 min-h-[44px] sm:min-h-0 pl-1.5 pr-2.5 sm:pr-3 py-1 rounded-full border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 sm:gap-2 min-h-[38px] sm:min-h-0 pl-1.5 pr-2 sm:pr-3 py-1 rounded-full border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeView === 'profile'
                   ? 'border-[#0b2545] bg-[#f4f7f6]'
                   : 'border-[#d8e6df] bg-white hover:border-[#0d9488]'
               }`}
             >
-              <AvatarCanvas avatar={profile} className="w-7 h-7" />
-              <span className="text-xs sm:text-sm font-bold text-[#0b2545] max-w-[90px] sm:max-w-[110px] truncate">
+              <AvatarCanvas avatar={profile} className="w-6 h-6 sm:w-7 sm:h-7" />
+              <span className="text-xs sm:text-sm font-bold text-[#0b2545] max-w-[54px] sm:max-w-[110px] truncate">
                 {profile.username}
               </span>
               {profile.titleText && (
-                <span
-                  className={`hidden md:inline-flex player-title ${
-                    profile.titleGlow || 'glow-cyber'
-                  }`}
-                >
-                  {profile.titleText}
-                </span>
+                <PlayerTitleBadge
+                  text={profile.titleText}
+                  glow={profile.titleGlow || 'glow-cyber'}
+                  size="sm"
+                  className="hidden md:inline-flex"
+                />
               )}
             </button>
 
@@ -486,7 +784,7 @@ export function Dashboard() {
               onClick={logout}
               aria-label={isEarlyAccess ? 'Zur Anmeldung' : 'Abmelden'}
               title={isEarlyAccess ? 'Zur Anmeldung' : 'Abmelden'}
-              className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] sm:min-h-0 px-2.5 sm:py-2 rounded-xl border border-slate-200 text-slate-600 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer shrink-0 text-xs font-semibold"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 px-2 sm:px-2.5 sm:py-2 rounded-xl border border-slate-200 text-slate-600 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-colors cursor-pointer shrink-0 text-xs font-semibold"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden md:inline">
@@ -579,6 +877,20 @@ export function Dashboard() {
 
               <button
                 type="button"
+                id="nav-upload-btn"
+                onClick={() => setActiveView('upload')}
+                className={`inline-flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  activeView === 'upload'
+                    ? 'bg-[#0d9488] text-white border-[#0d9488] shadow-xs'
+                    : 'bg-emerald-50/80 text-[#0b2545] border-emerald-300 hover:bg-emerald-100/70'
+                }`}
+              >
+                <Upload className="w-4 h-4 shrink-0" />
+                <span className="truncate">MP3 &amp; Upload</span>
+              </button>
+
+              <button
+                type="button"
                 id="nav-users-btn"
                 onClick={() => setActiveView('users')}
                 className={`inline-flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
@@ -615,6 +927,15 @@ export function Dashboard() {
           <TestsView
             tests={tests}
             loading={testsLoading}
+            isAdmin={isAdmin}
+            ownNotes={ownNotes}
+            classNotes={classNotes}
+            notesLoading={notesLoading}
+            onCreateNote={handleCreateMitschrift}
+            onOpenNote={(note, ro) => void handleOpenMitschrift(note, ro)}
+            onDeleteNote={(id) => void handleDeleteMitschrift(id)}
+            onOpenAdminUpload={() => setActiveView('upload')}
+            sharedMaterials={publicMaterials}
             onSelectTest={handleSelectTest}
             onLaunchGame={handleLaunchGame}
           />
@@ -658,10 +979,18 @@ export function Dashboard() {
             loading={donationsLoading}
             selectedSenderFilter={inboxSenderFilter}
             onClearSenderFilter={() => setInboxSenderFilter(null)}
+            onOpenUploadHub={() => setActiveView('upload')}
             onRefresh={loadDonations}
             onToggleStatus={handleToggleDonationStatus}
             onDeleteDonation={handleDeleteDonation}
             onOpenLightbox={setLightboxSrc}
+          />
+        )}
+
+        {activeView === 'upload' && isAdmin && user && (
+          <AdminMediaHubView
+            tests={tests}
+            onMaterialsChanged={loadPublicMaterials}
           />
         )}
 
@@ -672,9 +1001,10 @@ export function Dashboard() {
             activityLogs={activityLogs}
             logsLoading={logsLoading}
             donations={donations}
+            studentNotes={classNotes}
             currentUid={user.uid}
             onRefresh={async () => {
-              await Promise.all([loadAdminUsers(), loadDonations()]);
+              await Promise.all([loadAdminUsers(), loadDonations(), loadStudentNotes()]);
             }}
             onOpenInbox={() => {
               setInboxSenderFilter(null);
@@ -684,6 +1014,7 @@ export function Dashboard() {
               setInboxSenderFilter({ uid: senderUid, name: senderName });
               setActiveView('inbox');
             }}
+            onOpenStudentNote={(note) => void handleOpenMitschrift(note, true)}
             onSaveUser={handleAdminSaveUser}
             onModerateUser={handleAdminModerateUser}
           />
@@ -786,14 +1117,17 @@ export function Dashboard() {
         initialStep={selectedTestStep}
         isAdmin={isAdmin}
         onClose={() => setSelectedTest(null)}
-        onLaunchGame={handleLaunchGame}
+        onLaunchGame={(unitId) => handleLaunchGame(unitId)}
       />
 
       <BioFlyGameModal
         open={gameOpen}
         tests={tests}
         initialUnitId={gameInitialUnitId}
-        onClose={() => setGameOpen(false)}
+        onClose={() => {
+          setGameOpen(false);
+          setGameOpenLeaderboard(false);
+        }}
       />
 
       {lightboxSrc && (
@@ -822,6 +1156,31 @@ export function Dashboard() {
         </div>
       )}
 
+      <AiNoticeModal
+        open={aiNoticeOpen}
+        onClose={() => setAiNoticeOpen(false)}
+      />
+
+      {activeMitschrift && (
+        <MitschriftStudioModal
+          note={activeMitschrift.note}
+          initialPages={activeMitschrift.pages}
+          readOnly={activeMitschrift.readOnly}
+          onClose={() => setActiveMitschrift(null)}
+          onSaveNote={handleSaveMitschrift}
+          onOpenAssistant={(captureFn) => {
+            setAssistantCaptureFn(() => captureFn || null);
+            setAssistantOpen(true);
+          }}
+        />
+      )}
+
+      <AiAssistantWindow
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        onCaptureContextImage={activeMitschrift ? assistantCaptureFn : null}
+      />
+
       <TourOverlay
         steps={dashboardTourSteps}
         active={tourActive}
@@ -830,6 +1189,8 @@ export function Dashboard() {
           if (step.view) setActiveView(step.view);
         }}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }

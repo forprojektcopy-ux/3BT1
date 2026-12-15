@@ -16,6 +16,7 @@ import {
   checkIsAdmin,
   ensureUserProfile,
   logActivity,
+  markDashboardTourSeen as markDashboardTourSeenInDb,
   recordActiveDuration,
   recordLoginSession,
   syncPublicProgress,
@@ -25,11 +26,6 @@ import {
   mergeProgressSnapshots,
   readLocalProgressSnapshot,
 } from '../utils/progressSync';
-import {
-  safeGetSession,
-  safeRemoveSession,
-  safeSetSession,
-} from '../utils/storage';
 
 const DEFAULT_SANCTION: UserSanctionInfo = {
   status: 'active',
@@ -53,6 +49,8 @@ interface AuthContextValue {
   isAdmin: boolean;
   profile: PublicProfile | null;
   sanction: UserSanctionInfo;
+  dashboardTourSeen: boolean;
+  markDashboardTourSeen: () => void;
   enterEarlyAccess: (passcode: string) => boolean;
   loginWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (email: string, password: string, username: string) => Promise<void>;
@@ -73,6 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [sanction, setSanction] = useState<UserSanctionInfo>(DEFAULT_SANCTION);
+  const [dashboardTourSeen, setDashboardTourSeen] = useState(false);
   const activeStartRef = useRef<number | null>(null);
   const activeUidRef = useRef<string | null>(null);
   const profileRef = useRef<PublicProfile | null>(null);
@@ -99,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(null);
       setIsAdmin(false);
       setSanction(DEFAULT_SANCTION);
+      setDashboardTourSeen(false);
       return;
     }
 
@@ -106,17 +106,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await firebaseUser.getIdToken(true);
 
     const adminFlag = await checkIsAdmin(firebaseUser);
-    const { profile: prof, sanction: nextSanction, isNewAccount } =
-      await ensureUserProfile(firebaseUser, preferredName, adminFlag);
+    const {
+      profile: prof,
+      sanction: nextSanction,
+      isNewAccount,
+      dashboardTourSeen: seenFromDb,
+    } = await ensureUserProfile(firebaseUser, preferredName, adminFlag);
 
     const effectiveSanction = adminFlag ? DEFAULT_SANCTION : nextSanction;
     setProfile(prof);
     setIsAdmin(adminFlag);
     setSanction(effectiveSanction);
+    setDashboardTourSeen(Boolean(seenFromDb));
 
     const sessionKey = `3bt1_session_logged_${firebaseUser.uid}`;
-    if (!safeGetSession(sessionKey)) {
-      safeSetSession(sessionKey, '1');
+    if (!sessionStorage.getItem(sessionKey)) {
+      sessionStorage.setItem(sessionKey, '1');
       void recordLoginSession(firebaseUser.uid);
 
       const usedGoogle = firebaseUser.providerData.some(
@@ -169,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile(null);
           setIsAdmin(false);
           setSanction(DEFAULT_SANCTION);
+          setDashboardTourSeen(false);
         }
       } else if (!earlyAccessRef.current) {
         activeUidRef.current = null;
@@ -176,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setProfile(null);
         setIsAdmin(false);
         setSanction(DEFAULT_SANCTION);
+        setDashboardTourSeen(false);
       }
       setAuthReady(true);
     });
@@ -259,8 +266,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsEarlyAccess(true);
     setIsAdmin(false);
     setSanction(DEFAULT_SANCTION);
+    setDashboardTourSeen(false);
     setProfile(EARLY_ACCESS_PROFILE);
     return true;
+  }, []);
+
+  const markDashboardTourSeen = useCallback(() => {
+    setDashboardTourSeen(true);
+    const uid = auth.currentUser?.emailVerified ? auth.currentUser.uid : null;
+    if (uid) {
+      void markDashboardTourSeenInDb(uid);
+    }
   }, []);
 
   const loginWithEmail = useCallback(
@@ -338,7 +354,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     }
     if (activeUidRef.current) {
-      safeRemoveSession(`3bt1_session_logged_${activeUidRef.current}`);
+      sessionStorage.removeItem(`3bt1_session_logged_${activeUidRef.current}`);
     }
     activeUidRef.current = null;
     activeStartRef.current = null;
@@ -350,6 +366,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(null);
     setIsAdmin(false);
     setSanction(DEFAULT_SANCTION);
+    setDashboardTourSeen(false);
   }, [flushActiveDuration]);
 
   const reloadProfile = useCallback(async () => {
@@ -368,6 +385,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin,
         profile,
         sanction,
+        dashboardTourSeen,
+        markDashboardTourSeen,
         enterEarlyAccess,
         loginWithEmail,
         registerWithEmail,

@@ -1,4 +1,5 @@
 import type { TestItem } from '../types';
+import { getCuratedGameQuestionCount } from './gameQuestions';
 
 export type GameScreenState =
   | 'LOADING'
@@ -102,13 +103,17 @@ export interface PlayableUnitOption {
 
 export function extractPlayableUnits(tests: TestItem[]): PlayableUnitOption[] {
   return tests
-    .filter((t) => Boolean(t.unit && t.unit.practiceTests.length > 0))
+    .filter((t) => Boolean(t.unit && (t.unit.practiceTests.length > 0 || getCuratedGameQuestionCount(t.id) > 0)))
     .map((t) => {
       const unit = t.unit!;
-      const count = unit.practiceTests.reduce(
-        (acc, v) => acc + v.singleChoice.length,
-        0
-      );
+      const curatedCount = getCuratedGameQuestionCount(t.id);
+      const count =
+        curatedCount > 0
+          ? curatedCount
+          : unit.practiceTests.reduce(
+              (acc, v) => acc + v.singleChoice.length,
+              0
+            );
       return {
         id: t.id,
         label: t.title,
@@ -119,6 +124,12 @@ export function extractPlayableUnits(tests: TestItem[]): PlayableUnitOption[] {
             ? 'Bindegewebe'
             : t.id === 'anatomie-gefaesssystem-3'
             ? 'Gefäßsystem'
+            : t.id === 'anatomie-herz-4'
+            ? 'Herz'
+            : t.id === 'physik-schwingungen-1'
+            ? 'Schwingungen'
+            : t.id === 'mathe-trigonometrie-1'
+            ? 'Trigonometrie'
             : t.title.slice(0, 18),
         questionCount: count,
       };

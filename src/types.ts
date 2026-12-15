@@ -17,7 +17,9 @@ export type GlowStyleId =
   | 'glow-gold'
   | 'glow-holo'
   | 'glow-plasma'
-  | 'glow-vip';
+  | 'glow-vip'
+  | 'glow-royal-ruby'
+  | 'glow-cyber-creator';
 
 export type AvatarMode = 'custom' | 'portrait';
 
@@ -30,7 +32,7 @@ export type MascotMood =
   | 'excited'
   | 'shy';
 
-export type MainView = 'tests' | 'chat' | 'donate' | 'profile' | 'inbox' | 'users';
+export type MainView = 'tests' | 'chat' | 'donate' | 'profile' | 'inbox' | 'users' | 'upload';
 
 export interface AvatarConfig {
   avatarMode: AvatarMode;
@@ -63,6 +65,38 @@ export interface PublicProfile extends AvatarConfig {
   completedItems?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type GameLeaderboardCategoryId =
+  | 'all'
+  | 'anatomie-knochen-1'
+  | 'anatomie-bindegewebe-2'
+  | 'anatomie-gefaesssystem-3'
+  | 'anatomie-herz-4'
+  | 'physik-schwingungen-1'
+  | 'mathe-trigonometrie-1';
+
+export interface GameLeaderboardEntry extends AvatarConfig {
+  id: string;
+  uid: string;
+  categoryId: GameLeaderboardCategoryId;
+  bestScore: number;
+  username: string;
+  titleText: string;
+  titleGlow: GlowStyleId;
+  isAdmin: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  updatedAtMs?: number;
+}
+
+export interface PublicProfileModalTarget extends AvatarConfig {
+  uid: string;
+  authorName: string;
+  authorTitle: string;
+  authorTitleGlow: GlowStyleId;
+  authorIsAdmin: boolean;
+  localProfileFallback?: PublicProfile;
 }
 
 export type ModerationStatus = 'active' | 'timeout' | 'banned';
@@ -110,6 +144,7 @@ export interface UserPrivate {
   moderationStatus?: ModerationStatus;
   timeoutUntilMs?: number;
   moderationReason?: string;
+  dashboardTourSeen?: boolean;
 }
 
 export interface AdminUserEntry {
@@ -165,15 +200,68 @@ export interface FlashcardDeck {
   cards: FlashcardItem[];
 }
 
+export interface SummaryChapterImage {
+  url: string;
+  alt: string;
+  caption: string;
+}
+
+export type SummaryVisualWidget =
+  | 'bone_bkb_ksmk'
+  | 'bone_types_matrix'
+  | 'ct_steel_concrete'
+  | 'ct_tissue_matrix'
+  | 'vascular_mechanisms'
+  | 'vascular_capillaries'
+  | 'vascular_matrix'
+  | 'heart_flow_pathway'
+  | 'heart_valves_matrix'
+  | 'heart_cycle_conduction'
+  | 'phys_pendulum_intro'
+  | 'phys_freq_calculator'
+  | 'phys_types_compare'
+  | 'phys_harmonic_sine_lab'
+  | 'phys_spring_pendulum_lab'
+  | 'phys_thread_pendulum_lab'
+  | 'phys_spring_thread_labs'
+  | 'phys_wave_lab'
+  | 'phys_formulas_and_quiz'
+  | 'trig_unit_circle_lab'
+  | 'trig_graphs_lab'
+  | 'trig_wave_params_lab'
+  | 'trig_arcus_lab'
+  | 'trig_identity_explorer'
+  | 'trig_equation_solver_lab'
+  | 'trig_formulas_and_quiz';
+
+export interface WorkedExampleStep {
+  explanation?: string;
+  mathLatex: string;
+  sideNote?: string;
+}
+
+export interface WorkedExampleBlock {
+  id: string;
+  label: string;
+  title: string;
+  problemLatex: string;
+  idea?: string;
+  steps: WorkedExampleStep[];
+  finalAnswerLatex?: string;
+}
+
 export interface SummarySection {
   id: string;
   number: string;
   title: string;
   lead: string;
+  images?: SummaryChapterImage[];
+  visualWidget?: SummaryVisualWidget;
   keyPoints: {
     term: string;
     detail: string;
   }[];
+  workedExamples?: WorkedExampleBlock[];
   examTip?: string;
 }
 
@@ -212,8 +300,11 @@ export interface OpenQuestionKeyword {
   points: number;
 }
 
+export type OpenQuestionSection = 'rechnungen' | 'theorie' | 'beispiele';
+
 export interface OpenQuestion {
   id: string;
+  section?: OpenQuestionSection;
   prompt: string;
   sampleAnswer: string;
   keywords: OpenQuestionKeyword[];
@@ -229,7 +320,15 @@ export type DiagramKind =
   | 'connective_fibers'
   | 'circulation_vasa'
   | 'vessel_layers'
-  | 'capillary_types';
+  | 'capillary_types'
+  | 'heart_layers_chambers'
+  | 'heart_vessels'
+  | 'heart_valves'
+  | 'heart_conduction'
+  | 'heart_coronary_cycle'
+  | 'oscillation_pendulum'
+  | 'oscillation_sine_curve'
+  | 'oscillation_pendulum_types';
 
 export interface DiagramPin {
   id: string;
@@ -263,6 +362,7 @@ export interface PracticeTestVariant {
   title: string;
   subtitle: string;
   estimatedMinutes: number;
+  mode?: 'standard' | 'open_sections';
   singleChoice: SingleChoiceQuestion[];
   multipleAnswer: MultipleAnswerQuestion[];
   openQuestions: OpenQuestion[];
@@ -283,12 +383,14 @@ export interface PracticeAttemptRecord {
 
 export interface LearningUnitContent {
   unitCode: string;
-  summaryKind?: 'bone' | 'connective_tissue' | 'vascular';
+  summaryKind?: 'bone' | 'connective_tissue' | 'vascular' | 'heart' | 'physics_oscillations' | 'math_trigonometry';
   summaryTitle?: string;
   summaryBadge?: string;
   heroImageUrl?: string;
   heroImageAlt?: string;
   quickTileSummarySubtitle?: string;
+  hideMedia?: boolean;
+  hideFlashcards?: boolean;
   audioUrl: string;
   audioTitle: string;
   audioDurationLabel: string;
@@ -296,6 +398,8 @@ export interface LearningUnitContent {
   videoUrl?: string;
   videoTitle?: string;
   videoNote: string;
+  mediaExternalUrl?: string;
+  mediaExternalLabel?: string;
   slides: SlideItem[];
   mindmapExternalUrl: string;
   mindmapExternalLabel: string;
@@ -305,6 +409,127 @@ export interface LearningUnitContent {
   flashcardDecks: FlashcardDeck[];
   practiceTests: PracticeTestVariant[];
   sourceNote: string;
+}
+
+export interface WorksheetPageDef {
+  pageNumber: number;
+  printPageNumber: number;
+  title: string;
+  subtitle: string;
+  sectionTag: string;
+  imageUrl: string;
+  aspectRatio: number;
+  hasExercises?: boolean;
+}
+
+export interface WorksheetGapQuestion {
+  id: string;
+  pageNumber: number;
+  label: string;
+  prompt: string;
+  placeholder: string;
+  acceptedAnswers: string[];
+  sampleAnswer: string;
+  multiline?: boolean;
+}
+
+export interface WorksheetChoiceQuestion {
+  id: string;
+  pageNumber: number;
+  label: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface WorksheetWordBankGap {
+  id: string;
+  prefix: string;
+  suffix: string;
+  options: string[];
+  correctAnswer: string;
+}
+
+export interface WorksheetPageExercises {
+  pageNumber: number;
+  stepTitle: string;
+  intro: string;
+  referenceImageUrl?: string;
+  referenceLabel?: string;
+}
+
+export interface InteractiveWorksheetContent {
+  worksheetCode: string;
+  pdfUrl: string;
+  heroImageUrl: string;
+  heroImageAlt: string;
+  sourceCredit: string;
+  pages: WorksheetPageDef[];
+  separateSheetPrompt: string;
+  separateSheetTip: string;
+  separateSheetSampleAnswer: string;
+}
+
+export type WorksheetStrokeShape = 'freehand' | 'line' | 'arrow' | 'rect' | 'circle';
+export type WorksheetEraserMode = 'spot' | 'stroke';
+
+export interface WorksheetStrokePoint {
+  x: number;
+  y: number;
+  p: number;
+}
+
+export interface WorksheetStroke {
+  id: string;
+  tool: 'pen' | 'highlighter';
+  color: string;
+  widthRatio: number;
+  points: WorksheetStrokePoint[];
+  shape?: WorksheetStrokeShape;
+}
+
+export interface WorksheetTextBox {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSizeRatio: number;
+}
+
+export type MitschriftTemplate = 'lined' | 'grid' | 'dotted' | 'blank';
+
+export interface MitschriftImageLayer {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  dataUrl: string;
+}
+
+export interface MitschriftPage {
+  pageNumber: number;
+  title: string;
+  template: MitschriftTemplate;
+  aspectRatio: number;
+  backgroundDataUrl: string | null;
+  strokes: WorksheetStroke[];
+  textBoxes: WorksheetTextBox[];
+  images: MitschriftImageLayer[];
+}
+
+export interface StudentNoteDoc {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  subject: SubjectId;
+  title: string;
+  pageCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  updatedAtMs?: number;
 }
 
 export interface TestItem {
@@ -321,6 +546,8 @@ export interface TestItem {
   createdAt?: unknown;
   updatedAt?: unknown;
   unit?: LearningUnitContent;
+  worksheet?: InteractiveWorksheetContent;
 }
+
 
 

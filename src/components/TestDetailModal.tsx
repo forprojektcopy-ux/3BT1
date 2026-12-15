@@ -3,6 +3,10 @@ import { BookOpen, CheckSquare, Network, X } from 'lucide-react';
 import { SUBJECT_MAP } from '../constants/subjects';
 import type { TestItem } from '../types';
 import { LearningUnitStudio, type StudioStepId } from './studio/LearningUnitStudio';
+import {
+  WorksheetAnnotatorModule,
+  type WorksheetStudioMode,
+} from './studio/WorksheetAnnotatorModule';
 
 interface TestDetailModalProps {
   test: TestItem | null;
@@ -24,6 +28,22 @@ export function TestDetailModal({
   const [activeTab, setActiveTab] = useState<DetailTab>('summary');
 
   if (!test) return null;
+
+  if (test.worksheet) {
+    const initialMode: WorksheetStudioMode =
+      initialStep === 'practice'
+        ? 'exercises'
+        : initialStep === 'mindmap'
+        ? 'extra'
+        : 'sheet';
+    return (
+      <WorksheetAnnotatorModule
+        test={test}
+        initialMode={initialMode}
+        onClose={onClose}
+      />
+    );
+  }
 
   if (test.unit) {
     return (
