@@ -21,6 +21,7 @@ function AppShell() {
     authReady,
     user,
     isEarlyAccess,
+    isTeacher,
     isVerified,
     isAdmin,
     profile,
@@ -36,8 +37,10 @@ function AppShell() {
     authMode === 'register' ? 'register' : 'login';
 
   useEffect(() => {
-    if (!authReady || user || isEarlyAccess) {
+    if (!authReady) return;
+    if (user || isEarlyAccess || isTeacher) {
       setLoginTourActive(false);
+      setAuthMode('login');
       return;
     }
 
@@ -47,7 +50,7 @@ function AppShell() {
     if (localStorage.getItem(LOGIN_TOUR_SEEN_KEY) === '1') return;
 
     setLoginTourActive(true);
-  }, [authReady, user]);
+  }, [authReady, user, isEarlyAccess, isTeacher]);
 
   const loginTourSteps: TourStep[] = useMemo(() => {
     const steps: TourStep[] = [
@@ -162,7 +165,7 @@ function AppShell() {
     );
   }
 
-  if (!user && !isEarlyAccess) {
+  if (!user && !isEarlyAccess && !isTeacher) {
     return (
       <>
         <LoginView

@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { getAdminBearerToken, requireAdminBearerToken } from './adminAuthToken';
 
 export interface StoredAdminAudio {
   unitId: string;
@@ -216,12 +216,7 @@ export async function saveUnitAudio(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<StoredAdminAudio> {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Bitte melde dich mit deinem Admin-Konto an, um Audio hochzuladen.');
-  }
-
-  const idToken = await currentUser.getIdToken();
+  const idToken = await requireAdminBearerToken();
   const totalChunks = Math.max(1, Math.ceil(file.size / UPLOAD_CHUNK_BYTES));
   const mimeType = file.type || 'audio/mpeg';
 
@@ -264,7 +259,7 @@ export async function saveUnitAudio(
     const start = index * UPLOAD_CHUNK_BYTES;
     const end = Math.min(file.size, start + UPLOAD_CHUNK_BYTES);
     const slice = file.slice(start, end);
-    const freshToken = await currentUser.getIdToken();
+    const freshToken = await requireAdminBearerToken();
 
     const chunkRes = await fetch(
       `/api/admin/audio/upload/chunk?uploadId=${encodeURIComponent(
@@ -291,7 +286,7 @@ export async function saveUnitAudio(
     onProgress?.(pct);
   }
 
-  const finalToken = await currentUser.getIdToken();
+  const finalToken = await requireAdminBearerToken();
   const completeRes = await fetch('/api/admin/audio/upload/complete', {
     method: 'POST',
     headers: {
@@ -328,10 +323,9 @@ export async function saveUnitAudio(
 export async function deleteUnitAudio(unitId: string): Promise<void> {
   if (!unitId) return;
 
-  const currentUser = auth.currentUser;
-  if (currentUser) {
+  const idToken = await getAdminBearerToken();
+  if (idToken) {
     try {
-      const idToken = await currentUser.getIdToken();
       const res = await fetch(`/api/admin/audio/${encodeURIComponent(unitId)}`, {
         method: 'DELETE',
         headers: {

@@ -19,7 +19,9 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { TestItem } from '../types';
+import { SUBJECTS, SUBJECT_MAP } from '../constants/subjects';
+import type { SubjectId, TeacherSubjectId, TestItem } from '../types';
+import { getHighlightedSubjectIds, inferSubjectFromUnitId } from '../utils/teacherSubjects';
 import {
   deleteUnitAudio,
   saveUnitAudio,
@@ -38,6 +40,8 @@ import {
 
 interface AdminMediaHubViewProps {
   tests: TestItem[];
+  isFullAdmin?: boolean;
+  ownedTeacherSubjects?: TeacherSubjectId[];
   onMaterialsChanged?: () => Promise<void> | void;
 }
 
@@ -65,16 +69,33 @@ function formatIsoDate(iso: string): string {
 
 export function AdminMediaHubView({
   tests,
+  isFullAdmin = false,
+  ownedTeacherSubjects = [],
   onMaterialsChanged,
 }: AdminMediaHubViewProps) {
-  const unitOptions = useMemo(
-    () => tests.filter((t) => Boolean(t.unit || t.worksheet)),
-    [tests]
+  const allowedSubjectIds = useMemo(
+    () => Array.from(getHighlightedSubjectIds(ownedTeacherSubjects)),
+    [ownedTeacherSubjects]
   );
+  const allowedSubjectSet = useMemo(
+    () => new Set<SubjectId>(allowedSubjectIds),
+    [allowedSubjectIds]
+  );
+  const isScopedTeacher = !isFullAdmin && allowedSubjectIds.length > 0;
+  const scopedSubjectLabels = useMemo(
+    () => allowedSubjectIds.map((id) => SUBJECT_MAP[id]?.label || id).join(', '),
+    [allowedSubjectIds]
+  );
+
+  const unitOptions = useMemo(() => {
+    const allUnits = tests.filter((t) => Boolean(t.unit || t.worksheet));
+    if (!isScopedTeacher) return allUnits;
+    return allUnits.filter((t) => allowedSubjectSet.has(t.subject));
+  }, [tests, isScopedTeacher, allowedSubjectSet]);
 
   // Unit MP3 override state
   const [selectedUnitId, setSelectedUnitId] = useState<string>(
-    () => unitOptions[0]?.id || 'anatomie-knochen-1'
+    () => unitOptions[0]?.id || ''
   );
   const [unitAudios, setUnitAudios] = useState<Record<string, ServerUnitAudioEntry>>({});
   const [unitAudioUploading, setUnitAudioUploading] = useState(false);
@@ -91,6 +112,9 @@ export function AdminMediaHubView({
   const [matTitle, setMatTitle] = useState('');
   const [matDescription, setMatDescription] = useState('');
   const [matExternalUrl, setMatExternalUrl] = useState('');
+  const [matSubject, setMatSubject] = useState<SubjectId | ''>(() =>
+    isScopedTeacher ? allowedSubjectIds[0] || '' : ''
+  );
   const [matUnitId, setMatUnitId] = useState<string>('');
   const [matVisibility, setMatVisibility] = useState<MaterialVisibility>('public');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -101,6 +125,43 @@ export function AdminMediaHubView({
   const [dragMatOver, setDragMatOver] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const materialFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (unitOptions.length === 0) {
+      if (selectedUnitId) setSelectedUnitId('');
+      return;
+    }
+    if (!unitOptions.some((u) => u.id === selectedUnitId)) {
+      setSelectedUnitId(unitOptions[0].id);
+    }
+  }, [unitOptions, selectedUnitId]);
+
+  useEffect(() => {
+    if (!isScopedTeacher) return;
+    if (!matSubject || !allowedSubjectSet.has(matSubject)) {
+      setMatSubject(allowedSubjectIds[0] || '');
+      setMatUnitId('');
+    }
+  }, [isScopedTeacher, allowedSubjectSet, allowedSubjectIds, matSubject]);
+
+  const materialUnitOptions = useMemo(() => {
+    if (!matSubject) return unitOptions;
+    return unitOptions.filter((u) => u.subject === matSubject);
+  }, [unitOptions, matSubject]);
+
+  useEffect(() => {
+    if (matUnitId && !materialUnitOptions.some((u) => u.id === matUnitId)) {
+      setMatUnitId('');
+    }
+  }, [materialUnitOptions, matUnitId]);
+
+  const visibleMaterials = useMemo(() => {
+    if (!isScopedTeacher) return materials;
+    return materials.filter((item) => {
+      const effective = item.subject || inferSubjectFromUnitId(item.unitId, tests);
+      return Boolean(effective && allowedSubjectSet.has(effective));
+    });
+  }, [materials, isScopedTeacher, allowedSubjectSet, tests]);
 
   const loadAll = useCallback(async () => {
     setMaterialsLoading(true);
@@ -171,6 +232,11 @@ export function AdminMediaHubView({
     setMatMsg(null);
     setMatErr(null);
 
+    const effectiveSubject: SubjectId | null =
+      matSubject ||
+      (matUnitId ? tests.find((u) => u.id === matUnitId)?.subject || null : null) ||
+      (isScopedTeacher ? allowedSubjectIds[0] || null : null);
+
     if (materialTab === 'file') {
       if (!selectedFile) {
         setMatErr('Bitte wähle zuerst eine Datei aus oder ziehe sie ins Upload-Feld.');
@@ -184,6 +250,7 @@ export function AdminMediaHubView({
             file: selectedFile,
             title: matTitle.trim() || selectedFile.name,
             description: matDescription.trim(),
+            subject: effectiveSubject,
             unitId: matUnitId || null,
             visibility: matVisibility,
           },
@@ -196,7 +263,7 @@ export function AdminMediaHubView({
         setMatMsg(
           created.visibility === 'public'
             ? `„${created.title}“ hochgeladen und unter „Tests & Material“ für alle zugänglich gemacht.`
-            : `„${created.title}“ sicher im Admin-Tresor abgelegt.`
+            : `„${created.title}“ sicher im Material-Tresor abgelegt.`
         );
         await onMaterialsChanged?.();
       } catch (err) {
@@ -225,6 +292,7 @@ export function AdminMediaHubView({
         title: matTitle.trim(),
         description: matDescription.trim(),
         externalUrl: matExternalUrl.trim(),
+        subject: effectiveSubject,
         unitId: matUnitId || null,
         visibility: matVisibility,
       });
@@ -235,7 +303,7 @@ export function AdminMediaHubView({
       setMatMsg(
         created.visibility === 'public'
           ? `„${created.title}“ gespeichert und für alle zugänglich gemacht.`
-          : `„${created.title}“ im Admin-Tresor gespeichert.`
+          : `„${created.title}“ im Material-Tresor gespeichert.`
       );
       await onMaterialsChanged?.();
     } catch (err) {
@@ -292,13 +360,21 @@ export function AdminMediaHubView({
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-200 uppercase tracking-wider">
             <ShieldCheck className="w-4 h-4" />
-            <span>Admin Medien- &amp; Upload-Center</span>
+            <span>
+              {isScopedTeacher
+                ? `Lehrkraft-Upload · ${scopedSubjectLabels}`
+                : 'Admin Medien- & Upload-Center'}
+            </span>
           </div>
           <h2 className="font-display text-xl sm:text-2xl font-bold">
-            MP3s, Folien &amp; Materialien direkt hochladen
+            {isScopedTeacher
+              ? `Unterlagen für ${scopedSubjectLabels} hochladen`
+              : 'MP3s, Folien & Materialien direkt hochladen'}
           </h2>
           <p className="text-xs sm:text-sm text-white/90 max-w-2xl leading-relaxed">
-            Lade hier MP3-Audiodateien direkt für Lerneinheiten hoch oder lege Dateien, Links und Hinweise ab — wahlweise für alle Schüler sichtbar oder als Admin-Übergabe.
+            {isScopedTeacher
+              ? `Lade hier Unterlagen, Audios, Folien und Hinweise direkt für dein Unterrichtsfach (${scopedSubjectLabels}) hoch.`
+              : 'Lade hier MP3-Audiodateien direkt für Lerneinheiten hoch oder lege Dateien, Links und Hinweise ab — wahlweise für alle Schüler sichtbar oder als Admin-Übergabe.'}
           </p>
         </div>
 
@@ -325,15 +401,20 @@ export function AdminMediaHubView({
                 1. Lerneinheits-Audio (MP3) für alle freischalten
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                Wähle die Lerneinheit aus und lade deine MP3-Datei hoch. Sie ersetzt sofort das Audio der gewählten Einheit für alle Nutzer.
+                {unitOptions.length > 0
+                  ? 'Wähle die Lerneinheit aus und lade deine MP3-Datei hoch. Sie ersetzt sofort das Audio der gewählten Einheit für alle Nutzer.'
+                  : `Für ${scopedSubjectLabels || 'dieses Fach'} sind aktuell keine vorgegebenen Podcast-Lerneinheiten hinterlegt. Lade deine MP3s und Unterlagen direkt unten in Abschnitt 2 hoch.`}
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#f4f7f6] border border-[#d8e6df] text-xs font-mono font-bold text-[#0b2545] tabular-nums shrink-0 self-start sm:self-center">
-            {Object.keys(unitAudios).length} aktive Uploads
-          </span>
+          {unitOptions.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#f4f7f6] border border-[#d8e6df] text-xs font-mono font-bold text-[#0b2545] tabular-nums shrink-0 self-start sm:self-center">
+              {unitOptions.filter((u) => Boolean(unitAudios[u.id])).length} aktive Uploads
+            </span>
+          )}
         </div>
 
+        {unitOptions.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-5 space-y-3">
             <label
@@ -478,6 +559,7 @@ export function AdminMediaHubView({
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* SECTION 2: General Admin Material Vault ("Sachen reinmachen damit du sie bekommst") */}
@@ -532,7 +614,7 @@ export function AdminMediaHubView({
         </div>
 
         <form onSubmit={handleMaterialSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="md:col-span-2">
               <label
                 htmlFor="admin-mat-title"
@@ -548,8 +630,8 @@ export function AdminMediaHubView({
                 onChange={(e) => setMatTitle(e.target.value)}
                 placeholder={
                   materialTab === 'file'
-                    ? 'z. B. Lerneinheit 1 MP3 Podcast oder PowerPoint Knochen'
-                    : 'z. B. NotebookLM Link für nächstes Thema'
+                    ? 'z. B. Skript, PDF, PowerPoint oder Audio'
+                    : 'z. B. Hinweis oder Link für das Fach'
                 }
                 className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-[#f9fbfa] text-sm focus:bg-white focus:outline-none focus:border-[#0d9488]"
               />
@@ -557,10 +639,39 @@ export function AdminMediaHubView({
 
             <div>
               <label
+                htmlFor="admin-mat-subject"
+                className="block text-xs font-bold text-[#0b2545] mb-1.5"
+              >
+                Fach
+              </label>
+              <select
+                id="admin-mat-subject"
+                value={matSubject}
+                disabled={isScopedTeacher && allowedSubjectIds.length <= 1}
+                onChange={(e) => {
+                  setMatSubject(e.target.value as SubjectId | '');
+                  setMatUnitId('');
+                }}
+                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-[#f9fbfa] text-sm font-semibold text-[#0b2545] focus:bg-white focus:outline-none focus:border-[#0d9488] disabled:opacity-80"
+              >
+                {!isScopedTeacher && <option value="">Allgemein / Alle Fächer</option>}
+                {(isScopedTeacher
+                  ? SUBJECTS.filter((s) => allowedSubjectSet.has(s.id))
+                  : SUBJECTS
+                ).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
                 htmlFor="admin-mat-unit"
                 className="block text-xs font-bold text-[#0b2545] mb-1.5"
               >
-                Zuordnung (optional)
+                Lerneinheit (optional)
               </label>
               <select
                 id="admin-mat-unit"
@@ -568,8 +679,8 @@ export function AdminMediaHubView({
                 onChange={(e) => setMatUnitId(e.target.value)}
                 className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-[#f9fbfa] text-sm font-medium text-[#0b2545] focus:bg-white focus:outline-none focus:border-[#0d9488]"
               >
-                <option value="">Allgemein / Neues Thema</option>
-                {unitOptions.map((u) => (
+                <option value="">Allgemein im Fach</option>
+                {materialUnitOptions.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.title}
                   </option>
@@ -752,7 +863,7 @@ export function AdminMediaHubView({
         <div className="pt-4 border-t border-slate-100 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h4 className="font-display text-base font-bold text-[#0b2545]">
-              Abgelegte Dateien &amp; Materialien ({materials.length})
+              Abgelegte Dateien &amp; Materialien ({visibleMaterials.length})
             </h4>
           </div>
 
@@ -760,13 +871,15 @@ export function AdminMediaHubView({
             <div className="py-8 text-center text-sm text-slate-500">
               Material-Tresor wird geladen...
             </div>
-          ) : materials.length === 0 ? (
+          ) : visibleMaterials.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#d8e6df] bg-[#f7faf9] p-6 text-center text-xs sm:text-sm text-slate-500">
-              Noch keine Dateien oder Hinweise abgelegt. Lade oben deine erste MP3, PowerPoint oder Notiz hoch.
+              {isScopedTeacher
+                ? `Noch keine Unterlagen in ${scopedSubjectLabels} abgelegt. Lade oben deine erste Datei oder Notiz hoch.`
+                : 'Noch keine Dateien oder Hinweise abgelegt. Lade oben deine erste MP3, PowerPoint oder Notiz hoch.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {materials.map((item) => {
+              {visibleMaterials.map((item) => {
                 const CategoryIcon =
                   item.category === 'audio'
                     ? Music

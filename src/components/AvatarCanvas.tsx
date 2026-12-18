@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   ADMIN_PORTRAIT_ID,
   ADMIN_PORTRAIT_IMAGE,
+  ANATOMIE_PORTRAIT_ID,
+  ANATOMIE_PORTRAIT_IMAGE,
   AVATAR_EYES,
   AVATAR_HAIRS,
   AVATAR_MOUTHS,
@@ -205,6 +207,9 @@ export function AvatarCanvas({
   const isAdminPortrait =
     avatar.avatarMode === 'portrait' &&
     avatar.avatarPortraitId === ADMIN_PORTRAIT_ID;
+  const isAnatomiePortrait =
+    avatar.avatarPortraitId === ANATOMIE_PORTRAIT_ID;
+  const isStaticPortrait = isAdminPortrait || isAnatomiePortrait;
   const cacheKey = `${avatar.avatarOutfit}|${avatar.avatarHair}|${avatar.avatarEyes}|${avatar.avatarMouth}`;
   const fallbackSrc =
     AVATAR_OUTFITS.find((o) => o.id === avatar.avatarOutfit)?.src || BASE_BUST_IMAGE;
@@ -214,7 +219,7 @@ export function AvatarCanvas({
   );
 
   useEffect(() => {
-    if (isAdminPortrait) return;
+    if (isStaticPortrait) return;
 
     const cached = composedCache.get(cacheKey);
     if (cached) {
@@ -239,7 +244,7 @@ export function AvatarCanvas({
       cancelled = true;
     };
   }, [
-    isAdminPortrait,
+    isStaticPortrait,
     avatar,
     avatar.avatarOutfit,
     avatar.avatarHair,
@@ -249,15 +254,27 @@ export function AvatarCanvas({
     fallbackSrc,
   ]);
 
+  const imgSrc = isAnatomiePortrait
+    ? ANATOMIE_PORTRAIT_IMAGE
+    : isAdminPortrait
+    ? ADMIN_PORTRAIT_IMAGE
+    : composedUrl;
+  const imgAlt = isAnatomiePortrait
+    ? 'Anatomie Charakter-Avatar'
+    : isAdminPortrait
+    ? 'Admin Charakter-Avatar'
+    : 'Dein Charakter-Avatar';
+
   return (
     <div
       className={`relative aspect-square bg-white overflow-hidden border border-slate-200 shrink-0 ${shapeClass} ${className}`}
     >
       <img
-        src={isAdminPortrait ? ADMIN_PORTRAIT_IMAGE : composedUrl}
-        alt={isAdminPortrait ? 'Admin Charakter-Avatar' : 'Dein Charakter-Avatar'}
+        src={imgSrc}
+        alt={imgAlt}
+        referrerPolicy="no-referrer"
         className={`w-full h-full object-cover block ${
-          isAdminPortrait ? 'object-top' : ''
+          isStaticPortrait ? 'object-top' : ''
         }`}
       />
     </div>

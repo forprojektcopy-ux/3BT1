@@ -1,4 +1,4 @@
-import type { WorksheetStroke, WorksheetStrokePoint } from '../types';
+import type { StrokeToolId, WorksheetStroke, WorksheetStrokePoint } from '../types';
 
 export type PointerInputType = 'pen' | 'touch' | 'mouse' | string;
 export type WorksheetPointerRole = 'draw' | 'pan_or_zoom' | 'ignore';
@@ -182,11 +182,22 @@ export function computeStrokeWidthPx(
   baseWidthRatio: number,
   canvasWidthPx: number,
   pressure: number,
-  tool: 'pen' | 'highlighter'
+  tool: StrokeToolId
 ): number {
   const basePx = Math.max(1.2, baseWidthRatio * canvasWidthPx);
-  if (tool === 'highlighter') {
+  if (tool === 'highlighter' || tool === 'neon') {
     return basePx;
+  }
+  if (tool === 'fineliner' || tool === 'dashed') {
+    return Math.max(1.1, basePx * (tool === 'fineliner' ? 0.78 : 0.92));
+  }
+  if (tool === 'brush') {
+    const factor = 0.55 + Math.min(1, Math.max(0.15, pressure)) * 1.15;
+    return Math.max(1.8, basePx * 1.75 * factor);
+  }
+  if (tool === 'fountain') {
+    const factor = 0.72 + Math.min(1, Math.max(0.15, pressure)) * 0.72;
+    return Math.max(1.3, basePx * 1.18 * factor);
   }
   const factor = 0.65 + Math.min(1, Math.max(0.15, pressure)) * 0.7;
   return Math.max(1.2, basePx * factor);

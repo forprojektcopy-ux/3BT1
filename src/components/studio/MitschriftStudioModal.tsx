@@ -2,8 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
+  Brush,
+  ChevronDown,
   Circle,
   Eraser,
+  Feather,
   FilePlus2,
   FileUp,
   Grid3X3,
@@ -14,7 +18,10 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  MousePointer2,
   Pen,
+  Pencil,
+  PenTool,
   Plus,
   Presentation,
   Redo2,
@@ -24,6 +31,7 @@ import {
   Type,
   Undo2,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -31,10 +39,18 @@ import { SUBJECT_MAP } from '../../constants/subjects';
 import type {
   MitschriftPage,
   MitschriftTemplate,
+  StrokeToolId,
   StudentNoteDoc,
+  TestItem,
   WorksheetEraserMode,
 } from '../../types';
-import { compressImageFile } from '../../utils/imageCompress';
+import type { MitschriftDraggedAsset } from '../../utils/assetDragDrop';
+import {
+  compressImageFile,
+  compressImageUrlToDataUrl,
+} from '../../utils/imageCompress';
+import { computeDroppedImageBox } from '../../utils/imageLayerTransform';
+import { isHighlighterStrokeTool } from '../../utils/inkCanvasRenderer';
 import {
   clampNoteTitle,
   createBlankMitschriftPage,
@@ -43,6 +59,8 @@ import {
   parsePptxPresentation,
   renderParsedPptxSlidesToDataUrls,
 } from '../../utils/pptxImporter';
+import { renderResolvedSlideToDataUrl } from '../../utils/slideExporter';
+import { BLUEPRINT_LIMITS } from '../../utils/validation';
 import {
   clampZoomPercent,
   computeCommittedScrollOffsets,
@@ -53,10 +71,12 @@ import {
   MIN_WORKSHEET_ZOOM,
 } from '../../utils/worksheetEngine';
 import {
+  isInkStrokeTool,
   MitschriftCanvasPage,
   type MitschriftActiveTool,
   type MitschriftStylusSession,
 } from './MitschriftCanvasPage';
+import { MitschriftUnitSidePanel } from './MitschriftUnitSidePanel';
 
 const PEN_COLORS = [
   { id: 'navy', label: 'Dunkelblau', hex: '#0b2545' },
@@ -97,9 +117,27 @@ const TEMPLATES: { id: MitschriftTemplate; label: string }[] = [
   { id: 'blank', label: 'Blanko' },
 ];
 
+const INK_PEN_PRESETS: {
+  id: StrokeToolId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'pen', label: 'Kugelschreiber', shortLabel: 'Kuli', description: 'Glatt & druckempfindlich', icon: Pen },
+  { id: 'fineliner', label: 'Fineliner', shortLabel: 'Fine', description: 'Präzise, konstante Linie', icon: PenTool },
+  { id: 'fountain', label: 'Füller', shortLabel: 'Füller', description: 'Kalligrafie-Feder (schräg)', icon: Feather },
+  { id: 'pencil', label: 'Bleistift', shortLabel: 'Blei', description: 'Leichte Grafit-Körnung', icon: Pencil },
+  { id: 'brush', label: 'Pinsel', shortLabel: 'Pinsel', description: 'Weich & variabel breit', icon: Brush },
+  { id: 'dashed', label: 'Gestrichelt', shortLabel: 'Strich', description: 'Für Hilfslinien & Skizzen', icon: Minus },
+  { id: 'highlighter', label: 'Textmarker', shortLabel: 'Marker', description: 'Transparentes Markieren', icon: Highlighter },
+  { id: 'neon', label: 'Leucht-Marker', shortLabel: 'Neon', description: 'Strahlender Neon-Kern', icon: Zap },
+];
+
 interface MitschriftStudioModalProps {
   note: StudentNoteDoc | null;
   initialPages: MitschriftPage[];
+  tests?: TestItem[];
   readOnly?: boolean;
   onClose: () => void;
   onSaveNote: (note: StudentNoteDoc, pages: MitschriftPage[]) => Promise<void>;
@@ -109,6 +147,7 @@ interface MitschriftStudioModalProps {
 export function MitschriftStudioModal({
   note,
   initialPages,
+  tests = [],
   readOnly = false,
   onClose,
   onSaveNote,
@@ -126,8 +165,12 @@ export function MitschriftStudioModal({
   const [importProgress, setImportProgress] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [showImportMenu, setShowImportMenu] = useState(false);
+  const [showPenPicker, setShowPenPicker] = useState(false);
+  const [unitPanelOpen, setUnitPanelOpen] = useState(false);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
 
   const [activeTool, setActiveTool] = useState<MitschriftActiveTool>(readOnly ? 'pan' : 'pen');
+  const [lastInkTool, setLastInkTool] = useState<StrokeToolId>('pen');
   const [eraserMode, setEraserMode] = useState<WorksheetEraserMode>('spot');
   const [eraserRadius, setEraserRadius] = useState<number>(ERASER_RADII[1].radius);
   const [penColor, setPenColor] = useState<string>(PEN_COLORS[0].hex);
@@ -246,6 +289,9 @@ export function MitschriftStudioModal({
     setHistoryTick((t) => t + 1);
     setSaveState('saved');
     setActiveTool(readOnly ? 'pan' : 'pen');
+    setLastInkTool('pen');
+    setSelectedImageId(null);
+    setShowPenPicker(false);
     setImportError(null);
     setImportProgress(null);
   }, [note?.id, readOnly]);
@@ -346,7 +392,7 @@ export function MitschriftStudioModal({
     const obs = new ResizeObserver(updateBase);
     obs.observe(vp);
     return () => obs.disconnect();
-  }, [note, isFullscreen]);
+  }, [note, isFullscreen, unitPanelOpen]);
 
   // Synchronous scroll restore on committed zoom
   useLayoutEffect(() => {
@@ -396,8 +442,16 @@ export function MitschriftStudioModal({
     if (!note) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showPenPicker) {
+          setShowPenPicker(false);
+          return;
+        }
         if (showImportMenu) {
           setShowImportMenu(false);
+          return;
+        }
+        if (selectedImageId) {
+          setSelectedImageId(null);
           return;
         }
         if (isFullscreen) {
@@ -408,6 +462,24 @@ export function MitschriftStudioModal({
           return;
         }
         handleClose();
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedImageId &&
+        !readOnly &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        e.preventDefault();
+        const targetId = selectedImageId;
+        setPages((prev) => {
+          pushHistorySnapshot(prev);
+          setSaveState('dirty');
+          return prev.map((pg) => ({
+            ...pg,
+            images: pg.images.filter((im) => im.id !== targetId),
+          }));
+        });
+        setSelectedImageId(null);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         if (document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
           e.preventDefault();
@@ -425,7 +497,18 @@ export function MitschriftStudioModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [note, isFullscreen, showImportMenu, handleClose, handleUndo, handleRedo]);
+  }, [
+    note,
+    readOnly,
+    isFullscreen,
+    showImportMenu,
+    showPenPicker,
+    selectedImageId,
+    handleClose,
+    handleUndo,
+    handleRedo,
+    pushHistorySnapshot,
+  ]);
 
   const stopInertia = useCallback(() => {
     if (inertiaRafRef.current !== null) {
@@ -924,6 +1007,98 @@ export function MitschriftStudioModal({
     }));
   };
 
+  const insertAssetIntoPage = async (
+    targetPageNumber: number,
+    asset: MitschriftDraggedAsset,
+    normX: number | null = null,
+    normY: number | null = null
+  ) => {
+    if (readOnly) return;
+    const targetPage =
+      pages.find((p) => p.pageNumber === targetPageNumber) ||
+      pages.find((p) => p.pageNumber === visiblePageNum) ||
+      pages[0];
+    if (!targetPage) return;
+
+    if (targetPage.images.length >= BLUEPRINT_LIMITS.NOTE_IMAGES_MAX) {
+      setImportError(
+        `Maximal ${BLUEPRINT_LIMITS.NOTE_IMAGES_MAX} Bilder pro Seite möglich. Erstelle eine neue Seite oder lösche ein Bild.`
+      );
+      return;
+    }
+
+    setImportError(null);
+    setImportProgress(
+      asset.kind === 'slide' ? 'Folie wird in Mitschrift eingefügt...' : 'Bild wird vorbereitet...'
+    );
+
+    try {
+      let prepared: { dataUrl: string; aspectRatio: number };
+      if (asset.kind === 'slide' && asset.slide) {
+        if (asset.slide.kind === 'chapter' || !asset.slide.imageUrl) {
+          prepared = await renderResolvedSlideToDataUrl(
+            asset.slide,
+            asset.unitTitle || '',
+            asset.subjectLabel || '',
+            BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS
+          );
+        } else {
+          try {
+            prepared = await compressImageUrlToDataUrl(
+              asset.slide.imageUrl,
+              BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS
+            );
+          } catch {
+            prepared = await renderResolvedSlideToDataUrl(
+              asset.slide,
+              asset.unitTitle || '',
+              asset.subjectLabel || '',
+              BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS
+            );
+          }
+        }
+      } else if (asset.imageUrl) {
+        prepared = await compressImageUrlToDataUrl(
+          asset.imageUrl,
+          BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS
+        );
+      } else {
+        throw new Error('Kein Bild oder Folieninhalt gefunden.');
+      }
+
+      const newImgId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      handleChangePage(targetPage.pageNumber, (prev) => {
+        const box = computeDroppedImageBox(
+          normX,
+          normY,
+          prepared.aspectRatio,
+          prev.images.length,
+          prev.aspectRatio
+        );
+        return {
+          ...prev,
+          images: [
+            ...prev.images.slice(0, BLUEPRINT_LIMITS.NOTE_IMAGES_MAX - 1),
+            {
+              id: newImgId,
+              ...box,
+              dataUrl: prepared.dataUrl,
+            },
+          ],
+        };
+      });
+      setLastInteractedPageNum(targetPage.pageNumber);
+      setSelectedImageId(newImgId);
+      setActiveTool('select');
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Element konnte nicht eingefügt werden.'
+      );
+    } finally {
+      setImportProgress(null);
+    }
+  };
+
   const handleInsertImageOnPage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -932,22 +1107,31 @@ export function MitschriftStudioModal({
     setImportError(null);
     setImportProgress('Bild wird komprimiert...');
     try {
-      const dataUrl = await compressImageFile(file);
+      const dataUrl = await compressImageFile(file, BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS);
       const targetNum = lastInteractedPageNum || visiblePageNum || 1;
-      handleChangePage(targetNum, (prev) => ({
-        ...prev,
-        images: [
-          ...prev.images.slice(0, 5),
-          {
-            id: `img-${Date.now()}`,
-            x: 0.14 + (prev.images.length % 3) * 0.06,
-            y: 0.16 + (prev.images.length % 3) * 0.06,
-            w: 0.56,
-            h: 0.4,
-            dataUrl,
-          },
-        ],
-      }));
+      const newImgId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      handleChangePage(targetNum, (prev) => {
+        const box = computeDroppedImageBox(
+          null,
+          null,
+          1.4,
+          prev.images.length,
+          prev.aspectRatio
+        );
+        return {
+          ...prev,
+          images: [
+            ...prev.images.slice(0, BLUEPRINT_LIMITS.NOTE_IMAGES_MAX - 1),
+            {
+              id: newImgId,
+              ...box,
+              dataUrl,
+            },
+          ],
+        };
+      });
+      setSelectedImageId(newImgId);
+      setActiveTool('select');
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Bild konnte nicht eingefügt werden.');
     } finally {
@@ -1109,7 +1293,7 @@ export function MitschriftStudioModal({
             </span>
 
             {readOnly ? (
-              <div className="min-w-0 flex items-center gap-2">
+              <div className="hidden sm:flex min-w-0 items-center gap-2">
                 <h2 className="font-display text-sm sm:text-base font-bold text-[#0b2545] truncate">
                   {title}
                 </h2>
@@ -1127,7 +1311,7 @@ export function MitschriftStudioModal({
                   setTitle(e.target.value);
                   setSaveState('dirty');
                 }}
-                className="min-w-0 flex-1 max-w-[260px] px-2.5 py-1 rounded-lg border border-transparent hover:border-slate-200 focus:border-[#0d9488] focus:bg-white bg-slate-50/70 font-display text-sm sm:text-base font-bold text-[#0b2545] focus:outline-none truncate"
+                className="hidden sm:block min-w-[120px] flex-1 max-w-[260px] px-2.5 py-1 rounded-lg border border-transparent hover:border-slate-200 focus:border-[#0d9488] focus:bg-white bg-slate-50/70 font-display text-sm sm:text-base font-bold text-[#0b2545] focus:outline-none truncate"
               />
             )}
 
@@ -1251,6 +1435,25 @@ export function MitschriftStudioModal({
                   )}
                 </div>
 
+                {/* Side-by-Side Lerneinheiten Toggle Button */}
+                {tests.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="toggle-unit-sidepanel-btn"
+                    aria-pressed={unitPanelOpen}
+                    onClick={() => setUnitPanelOpen((v) => !v)}
+                    title="Lerneinheiten & PowerPoint neben der Mitschrift öffnen"
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                      unitPanelOpen
+                        ? 'bg-[#0b2545] text-white border-[#0b2545] shadow-xs'
+                        : 'bg-emerald-50 text-[#0b2545] border-emerald-200 hover:border-[#0d9488]'
+                    }`}
+                  >
+                    <BookOpen className={`w-3.5 h-3.5 ${unitPanelOpen ? 'text-emerald-300' : 'text-[#0d9488]'}`} />
+                    <span className="hidden sm:inline">Lerneinheiten</span>
+                  </button>
+                )}
+
                 {/* Manual Save & Cloud Sync Indicator */}
                 <button
                   type="button"
@@ -1318,6 +1521,37 @@ export function MitschriftStudioModal({
             )}
           </div>
         </div>
+
+        {/* Mobile Compact Title Strip (< sm) so header icons never crush the title */}
+        <div className="sm:hidden px-2.5 pb-1.5 pt-0.5 flex items-center gap-2 border-t border-slate-100">
+          <span
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+              subjectMeta?.tagClass || 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {subjectMeta?.label || note.subject}
+          </span>
+          {readOnly ? (
+            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+              <h2 className="font-display text-xs font-bold text-[#0b2545] truncate">{title}</h2>
+              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold shrink-0">
+                Von {note.ownerName}
+              </span>
+            </div>
+          ) : (
+            <input
+              type="text"
+              aria-label="Titel der Mitschrift (Mobil)"
+              value={title}
+              maxLength={100}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setSaveState('dirty');
+              }}
+              className="min-w-0 flex-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/80 focus:border-[#0d9488] focus:bg-white font-display text-xs font-bold text-[#0b2545] focus:outline-none"
+            />
+          )}
+        </div>
       </header>
 
       {(importProgress || importError) && (
@@ -1341,12 +1575,37 @@ export function MitschriftStudioModal({
         </div>
       )}
 
-      {/* Main Viewport + Sticky Right Pen Rail (same structure as PDF WorksheetAnnotator) */}
+      {/* Main Split-Screen Workspace + Sticky Right Pen Rail */}
       <main
-        className={`flex-1 min-h-0 flex items-stretch gap-1.5 sm:gap-4 ${
-          isFullscreen ? 'max-w-none px-1.5 sm:px-4' : 'max-w-7xl w-full mx-auto px-1.5 sm:px-5'
-        } pt-2 sm:pt-4 pb-2`}
+        className={`flex-1 min-h-0 flex items-stretch gap-1.5 sm:gap-3 ${
+          isFullscreen
+            ? 'max-w-none px-1.5 sm:px-4'
+            : unitPanelOpen
+            ? 'max-w-[1600px] w-full mx-auto px-1.5 sm:px-4'
+            : 'max-w-7xl w-full mx-auto px-1.5 sm:px-5'
+        } pt-2 sm:pt-4 pb-2 relative`}
       >
+        {/* Responsive Split-Screen (Desktop) / Overlay Drawer (Mobile) Lerneinheiten Panel */}
+        {unitPanelOpen && tests.length > 0 && (
+          <div className="fixed inset-x-2 bottom-2 top-[92px] sm:top-16 z-40 shadow-2xl lg:static lg:inset-auto lg:z-auto lg:shadow-none lg:w-[350px] xl:w-[400px] lg:shrink-0 lg:min-h-0">
+            <MitschriftUnitSidePanel
+              noteSubject={note.subject}
+              tests={tests}
+              readOnly={readOnly}
+              onInsertAsset={(asset) => {
+                void insertAssetIntoPage(
+                  lastInteractedPageNum || visiblePageNum || 1,
+                  asset
+                );
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setUnitPanelOpen(false);
+                }
+              }}
+              onClose={() => setUnitPanelOpen(false)}
+            />
+          </div>
+        )}
+
         <div
           ref={scrollViewportRef}
           data-testid="mitschrift-scroll-viewport"
@@ -1375,6 +1634,7 @@ export function MitschriftStudioModal({
                   totalPages={pages.length}
                   readOnly={readOnly}
                   activeTool={activeTool}
+                  lastInkTool={lastInkTool}
                   eraserMode={eraserMode}
                   eraserRadius={eraserRadius}
                   penColor={penColor}
@@ -1382,8 +1642,18 @@ export function MitschriftStudioModal({
                   penWidthRatio={penWidthRatio}
                   stylusOnlyMode={stylusOnlyMode}
                   zoomPercent={zoomPercent}
+                  selectedImageId={selectedImageId}
                   stylusSessionRef={stylusSessionRef}
                   onPageInteract={setLastInteractedPageNum}
+                  onSelectImage={setSelectedImageId}
+                  onActivateSelectTool={() => {
+                    setShowPenPicker(false);
+                    setActiveTool('select');
+                  }}
+                  onReturnToPen={() => setActiveTool(lastInkTool)}
+                  onDropAssetOnPage={(pageNum, asset, nx, ny) =>
+                    void insertAssetIntoPage(pageNum, asset, nx, ny)
+                  }
                   onChangePage={handleChangePage}
                   onDeletePage={handleDeletePage}
                   registerPageRef={registerPageRef}
@@ -1407,230 +1677,370 @@ export function MitschriftStudioModal({
           </div>
         </div>
 
-        {/* Sticky Right Side Tool Rail (Compact 2-Column Dock so all tools stay visible without clipping) */}
-        <aside
-          aria-label="Stifte und Werkzeuge"
-          data-testid="mitschrift-side-rail"
-          className="shrink-0 self-start z-20 w-[68px] sm:w-[78px] bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-md p-1.5 flex flex-col items-center gap-1.5 max-h-full overflow-y-auto no-scrollbar"
-        >
-          {!readOnly && (
-            <>
-              {/* Active Nib / Eraser Preview Badge */}
-              <div
-                aria-hidden="true"
-                title={
-                  activeTool === 'eraser'
-                    ? 'Aktive Radierergröße'
-                    : activeTool === 'highlighter'
-                    ? 'Aktive Markerfarbe'
-                    : 'Aktive Stiftspitze'
-                }
-                className="w-full h-6 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0"
-              >
-                {activeTool === 'eraser' ? (
-                  <span
-                    style={{
-                      width: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
-                      height: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
-                    }}
-                    className={`rounded-full bg-rose-500/15 border border-rose-500 block ${
-                      eraserMode === 'stroke' ? 'border-dashed' : ''
-                    }`}
-                  />
-                ) : activeTool === 'highlighter' ? (
-                  <span
-                    style={{ backgroundColor: highlighterColor }}
-                    className="w-6 h-2.5 rounded-sm opacity-60 block"
-                  />
-                ) : (
-                  <span
-                    style={{
-                      backgroundColor: penColor,
-                      width: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
-                      height: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
-                    }}
-                    className="rounded-full block shadow-2xs"
-                  />
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-1 w-full">
-                {(
-                  [
-                    { id: 'pen', label: 'Stift', icon: Pen },
-                    { id: 'highlighter', label: 'Marker', icon: Highlighter },
-                    { id: 'line', label: 'Linie (Shift = gerade)', icon: Minus },
-                    { id: 'arrow', label: 'Pfeil (Shift = gerade)', icon: ArrowRight },
-                    { id: 'rect', label: 'Rechteck (Shift = Quadrat)', icon: Square },
-                    { id: 'circle', label: 'Kreis (Shift = 1:1)', icon: Circle },
-                    { id: 'eraser', label: 'Radierer', icon: Eraser },
-                    { id: 'text', label: 'Text-Notiz', icon: Type },
-                  ] as const
-                ).map((tool) => {
-                  const Icon = tool.icon;
-                  const active = activeTool === tool.id;
-                  return (
-                    <button
-                      key={tool.id}
-                      type="button"
-                      aria-label={tool.label}
-                      title={tool.label}
-                      aria-pressed={active}
-                      onClick={() => setActiveTool(tool.id)}
-                      className={`w-full h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#0d9488] text-white shadow-xs'
-                          : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    </button>
-                  );
-                })}
+        {/* Sticky Right Side Tool Rail + Floating Pen Style Picker */}
+        <div className="relative shrink-0 self-start z-20 max-h-full">
+          {showPenPicker && !readOnly && (
+            <div
+              data-testid="pen-style-popover"
+              role="dialog"
+              aria-label="Stiftart auswählen"
+              className="absolute right-[calc(100%+8px)] top-0 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl p-2.5 z-40 space-y-1.5"
+            >
+              <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-100">
+                <span className="text-xs font-bold text-[#0b2545]">
+                  Stifte &amp; Marker
+                </span>
                 <button
                   type="button"
-                  aria-label="Hand / Scrollen"
-                  title="Hand / Scrollen"
-                  aria-pressed={activeTool === 'pan'}
-                  onClick={() => setActiveTool('pan')}
-                  className={`col-span-2 w-full h-7 rounded-lg flex items-center justify-center gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
-                    activeTool === 'pan'
-                      ? 'bg-[#0d9488] text-white shadow-xs'
-                      : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
-                  }`}
+                  onClick={() => setShowPenPicker(false)}
+                  aria-label="Stiftauswahl schließen"
+                  className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
                 >
-                  <Hand className="w-3.5 h-3.5" />
-                  <span>Hand</span>
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-
-              <div className="w-full h-px bg-slate-200 shrink-0" />
-
-              {/* Color Swatches + Custom Color Picker */}
-              <div className="grid grid-cols-2 gap-1 justify-items-center w-full" role="group" aria-label="Farbe">
-                {(activeTool === 'highlighter' ? HIGHLIGHTER_COLORS : PEN_COLORS).map((c) => {
-                  const selected =
-                    activeTool === 'highlighter'
-                      ? highlighterColor === c.hex
-                      : penColor === c.hex;
+              <div className="grid grid-cols-1 gap-1 max-h-[60vh] overflow-y-auto">
+                {INK_PEN_PRESETS.map((preset) => {
+                  const Icon = preset.icon;
+                  const active = activeTool === preset.id;
                   return (
                     <button
-                      key={c.id}
+                      key={preset.id}
                       type="button"
-                      aria-label={`Farbe ${c.label}`}
-                      title={c.label}
-                      onClick={() =>
-                        activeTool === 'highlighter'
-                          ? setHighlighterColor(c.hex)
-                          : setPenColor(c.hex)
-                      }
-                      className={`w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full flex items-center justify-center border-2 transition-transform cursor-pointer ${
-                        selected
-                          ? 'border-[#0b2545] scale-110 shadow-xs'
-                          : 'border-slate-200 hover:scale-105'
+                      data-testid={`pen-preset-${preset.id}`}
+                      onClick={() => {
+                        setLastInkTool(preset.id);
+                        setActiveTool(preset.id);
+                        setSelectedImageId(null);
+                        setShowPenPicker(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0b2545] text-white border-[#0b2545]'
+                          : 'bg-slate-50/70 hover:bg-emerald-50 border-slate-200/80 text-[#0b2545]'
                       }`}
                     >
                       <span
-                        style={{ backgroundColor: c.hex }}
-                        className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full block"
-                      />
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          active ? 'bg-white/15 text-emerald-300' : 'bg-white border border-slate-200 text-[#0d9488]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold truncate">
+                          {preset.label}
+                        </span>
+                        <span
+                          className={`block text-[10px] truncate ${
+                            active ? 'text-slate-300' : 'text-slate-500'
+                          }`}
+                        >
+                          {preset.description}
+                        </span>
+                      </span>
                     </button>
                   );
                 })}
-                <label
-                  title="Eigene Farbe wählen"
-                  className="w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden hover:border-[#0d9488]"
-                >
-                  <input
-                    type="color"
-                    aria-label="Eigene Stiftfarbe wählen"
-                    value={activeTool === 'highlighter' ? highlighterColor : penColor}
-                    onChange={(e) =>
-                      activeTool === 'highlighter'
-                        ? setHighlighterColor(e.target.value)
-                        : setPenColor(e.target.value)
-                    }
-                    className="w-7 h-7 cursor-pointer border-0 bg-transparent p-0"
-                  />
-                </label>
               </div>
+            </div>
+          )}
 
-              {/* Spot vs. Whole-Stroke Eraser Controls */}
-              {activeTool === 'eraser' && (
-                <>
-                  <div className="w-full h-px bg-slate-200 shrink-0" />
-                  <button
-                    type="button"
-                    aria-label={
-                      eraserMode === 'spot'
-                        ? 'Stellen-Radierer aktiv'
-                        : 'Strich-Radierer aktiv'
-                    }
-                    title={
-                      eraserMode === 'spot'
-                        ? 'Stellen-Radierer (nur berührte Stelle löschen)'
-                        : 'Strich-Radierer (ganzen Strich löschen)'
-                    }
-                    onClick={() =>
-                      setEraserMode((m) => (m === 'spot' ? 'stroke' : 'spot'))
-                    }
-                    className="w-full py-1 rounded-lg flex items-center justify-center text-[10px] font-extrabold cursor-pointer shrink-0 border bg-rose-50 text-rose-800 border-rose-200 hover:border-rose-400"
-                  >
-                    <span>{eraserMode === 'spot' ? 'Stelle' : 'Strich'}</span>
-                  </button>
-                  <div className="grid grid-cols-3 gap-0.5 w-full" aria-label="Radiergummi-Größe">
-                    {ERASER_RADII.map((er) => (
+          <aside
+            aria-label="Stifte und Werkzeuge"
+            data-testid="mitschrift-side-rail"
+            className="w-[70px] sm:w-[82px] bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-md p-1.5 flex flex-col items-center gap-1.5 max-h-[calc(100vh-5.5rem)] overflow-y-auto no-scrollbar"
+          >
+            {!readOnly && (
+              <>
+                {/* Active Nib / Eraser Preview Badge */}
+                <div
+                  aria-hidden="true"
+                  title={
+                    activeTool === 'eraser'
+                      ? 'Aktive Radierergröße'
+                      : isInkStrokeTool(activeTool) && isHighlighterStrokeTool(activeTool)
+                      ? 'Aktive Markerfarbe'
+                      : 'Aktive Stiftspitze'
+                  }
+                  className="w-full h-6 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0"
+                >
+                  {activeTool === 'eraser' ? (
+                    <span
+                      style={{
+                        width: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
+                        height: `${Math.round(Math.min(18, Math.max(8, eraserRadius * 480)))}px`,
+                      }}
+                      className={`rounded-full bg-rose-500/15 border border-rose-500 block ${
+                        eraserMode === 'stroke' ? 'border-dashed' : ''
+                      }`}
+                    />
+                  ) : isInkStrokeTool(activeTool) && isHighlighterStrokeTool(activeTool) ? (
+                    <span
+                      style={{ backgroundColor: highlighterColor }}
+                      className={`w-6 h-2.5 rounded-sm block ${
+                        activeTool === 'neon' ? 'opacity-90 shadow-xs' : 'opacity-60'
+                      }`}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        backgroundColor: penColor,
+                        width: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
+                        height: `${Math.round(Math.min(14, Math.max(4, penWidthRatio * 2400)))}px`,
+                      }}
+                      className="rounded-full block shadow-2xs"
+                    />
+                  )}
+                </div>
+
+                {/* Active Pen Style Picker Button (All 8 Pens & Markers) */}
+                {(() => {
+                  const activePreset =
+                    INK_PEN_PRESETS.find((p) => p.id === (isInkStrokeTool(activeTool) ? activeTool : lastInkTool)) ||
+                    INK_PEN_PRESETS[0];
+                  const PresetIcon = activePreset.icon;
+                  const inkActive = isInkStrokeTool(activeTool);
+                  return (
+                    <button
+                      type="button"
+                      data-testid="pen-picker-trigger"
+                      aria-label={`Stiftart wählen (${activePreset.label})`}
+                      aria-expanded={showPenPicker}
+                      title={`Aktiver Stift: ${activePreset.label} (klicken für alle 8 Stifte)`}
+                      onClick={() => {
+                        if (!inkActive) {
+                          setActiveTool(lastInkTool);
+                          setSelectedImageId(null);
+                        }
+                        setShowPenPicker((v) => !v);
+                      }}
+                      className={`w-full py-1 px-1 rounded-lg flex items-center justify-between gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                        inkActive
+                          ? 'bg-[#0b2545] text-white shadow-xs'
+                          : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50'
+                      }`}
+                    >
+                      <PresetIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{activePreset.shortLabel}</span>
+                      <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
+                    </button>
+                  );
+                })()}
+
+                {/* Quick 4 Favorite Pen Buttons for Instant Switching */}
+                <div className="grid grid-cols-2 gap-1 w-full">
+                  {(
+                    [
+                      { id: 'pen', label: 'Kugelschreiber', icon: Pen },
+                      { id: 'fountain', label: 'Füller (Kalligrafie)', icon: Feather },
+                      { id: 'pencil', label: 'Bleistift', icon: Pencil },
+                      { id: 'highlighter', label: 'Textmarker', icon: Highlighter },
+                      { id: 'line', label: 'Linie (Shift = gerade)', icon: Minus },
+                      { id: 'arrow', label: 'Pfeil (Shift = gerade)', icon: ArrowRight },
+                      { id: 'rect', label: 'Rechteck (Shift = Quadrat)', icon: Square },
+                      { id: 'circle', label: 'Kreis (Shift = 1:1)', icon: Circle },
+                      { id: 'eraser', label: 'Radierer', icon: Eraser },
+                      { id: 'text', label: 'Text-Notiz', icon: Type },
+                    ] as const
+                  ).map((tool) => {
+                    const Icon = tool.icon;
+                    const active = activeTool === tool.id;
+                    return (
                       <button
-                        key={er.id}
+                        key={tool.id}
                         type="button"
-                        onClick={() => setEraserRadius(er.radius)}
-                        title={`Radierer: ${er.label}`}
-                        className={`h-6 rounded-md text-[9px] font-bold cursor-pointer ${
-                          eraserRadius === er.radius
-                            ? 'bg-[#0b2545] text-white'
-                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        aria-label={tool.label}
+                        title={tool.label}
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (isInkStrokeTool(tool.id)) setLastInkTool(tool.id);
+                          setActiveTool(tool.id);
+                          setShowPenPicker(false);
+                          if (tool.id !== 'select' as string) setSelectedImageId(null);
+                        }}
+                        className={`w-full h-7.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0d9488] text-white shadow-xs'
+                            : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
                         }`}
                       >
-                        {er.label.slice(0, 1)}
+                        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </button>
-                    ))}
-                  </div>
-                </>
-              )}
+                    );
+                  })}
 
-              {/* Stroke Widths */}
-              {(activeTool === 'pen' ||
-                activeTool === 'line' ||
-                activeTool === 'arrow' ||
-                activeTool === 'rect' ||
-                activeTool === 'circle') && (
-                <>
-                  <div className="w-full h-px bg-slate-200 shrink-0" />
-                  <div className="grid grid-cols-2 gap-1 w-full" role="group" aria-label="Strichstärke">
-                    {PEN_WIDTHS.map((w) => {
-                      const active = penWidthRatio === w.ratio;
-                      return (
+                  {/* Foto / Select Tool for Moving & Resizing Imported Images */}
+                  <button
+                    type="button"
+                    data-testid="select-image-tool-btn"
+                    aria-label="Foto bearbeiten (verschieben & Größe ändern)"
+                    title="Foto verschieben & Größe ändern"
+                    aria-pressed={activeTool === 'select'}
+                    onClick={() => {
+                      setActiveTool('select');
+                      setShowPenPicker(false);
+                    }}
+                    className={`w-full h-7.5 rounded-lg flex items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                      activeTool === 'select'
+                        ? 'bg-[#0d9488] text-white shadow-xs'
+                        : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
+                    }`}
+                  >
+                    <MousePointer2 className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Hand / Scrollen"
+                    title="Hand / Scrollen"
+                    aria-pressed={activeTool === 'pan'}
+                    onClick={() => {
+                      setActiveTool('pan');
+                      setShowPenPicker(false);
+                    }}
+                    className={`w-full h-7.5 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                      activeTool === 'pan'
+                        ? 'bg-[#0d9488] text-white shadow-xs'
+                        : 'bg-slate-50 text-[#0b2545] hover:bg-emerald-50 hover:text-[#0d9488]'
+                    }`}
+                  >
+                    <Hand className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="w-full h-px bg-slate-200 shrink-0" />
+
+                {/* Color Swatches + Custom Color Picker */}
+                {(() => {
+                  const useMarkerPalette =
+                    isInkStrokeTool(activeTool) && isHighlighterStrokeTool(activeTool);
+                  return (
+                    <div className="grid grid-cols-2 gap-1 justify-items-center w-full" role="group" aria-label="Farbe">
+                      {(useMarkerPalette ? HIGHLIGHTER_COLORS : PEN_COLORS).map((c) => {
+                        const selected = useMarkerPalette
+                          ? highlighterColor === c.hex
+                          : penColor === c.hex;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            aria-label={`Farbe ${c.label}`}
+                            title={c.label}
+                            onClick={() =>
+                              useMarkerPalette
+                                ? setHighlighterColor(c.hex)
+                                : setPenColor(c.hex)
+                            }
+                            className={`w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full flex items-center justify-center border-2 transition-transform cursor-pointer ${
+                              selected
+                                ? 'border-[#0b2545] scale-110 shadow-xs'
+                                : 'border-slate-200 hover:scale-105'
+                            }`}
+                          >
+                            <span
+                              style={{ backgroundColor: c.hex }}
+                              className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full block"
+                            />
+                          </button>
+                        );
+                      })}
+                      <label
+                        title="Eigene Farbe wählen"
+                        className="w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden hover:border-[#0d9488]"
+                      >
+                        <input
+                          type="color"
+                          aria-label="Eigene Stiftfarbe wählen"
+                          value={useMarkerPalette ? highlighterColor : penColor}
+                          onChange={(e) =>
+                            useMarkerPalette
+                              ? setHighlighterColor(e.target.value)
+                              : setPenColor(e.target.value)
+                          }
+                          className="w-7 h-7 cursor-pointer border-0 bg-transparent p-0"
+                        />
+                      </label>
+                    </div>
+                  );
+                })()}
+
+                {/* Spot vs. Whole-Stroke Eraser Controls */}
+                {activeTool === 'eraser' && (
+                  <>
+                    <div className="w-full h-px bg-slate-200 shrink-0" />
+                    <button
+                      type="button"
+                      aria-label={
+                        eraserMode === 'spot'
+                          ? 'Stellen-Radierer aktiv'
+                          : 'Strich-Radierer aktiv'
+                      }
+                      title={
+                        eraserMode === 'spot'
+                          ? 'Stellen-Radierer (nur berührte Stelle löschen)'
+                          : 'Strich-Radierer (ganzen Strich löschen)'
+                      }
+                      onClick={() =>
+                        setEraserMode((m) => (m === 'spot' ? 'stroke' : 'spot'))
+                      }
+                      className="w-full py-1 rounded-lg flex items-center justify-center text-[10px] font-extrabold cursor-pointer shrink-0 border bg-rose-50 text-rose-800 border-rose-200 hover:border-rose-400"
+                    >
+                      <span>{eraserMode === 'spot' ? 'Stelle' : 'Strich'}</span>
+                    </button>
+                    <div className="grid grid-cols-3 gap-0.5 w-full" aria-label="Radiergummi-Größe">
+                      {ERASER_RADII.map((er) => (
                         <button
-                          key={w.id}
+                          key={er.id}
                           type="button"
-                          aria-label={`Strichstärke ${w.label}`}
-                          title={`Strich: ${w.label}`}
-                          onClick={() => setPenWidthRatio(w.ratio)}
-                          className={`w-full h-6.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
-                            active
+                          onClick={() => setEraserRadius(er.radius)}
+                          title={`Radierer: ${er.label}`}
+                          className={`h-6 rounded-md text-[9px] font-bold cursor-pointer ${
+                            eraserRadius === er.radius
                               ? 'bg-[#0b2545] text-white'
-                              : 'bg-slate-50 text-[#0b2545] hover:bg-slate-100'
+                              : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                           }`}
                         >
-                          <span className={`${w.dotSizeClass} rounded-full bg-current block`} />
+                          {er.label.slice(0, 1)}
                         </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
+                      ))}
+                    </div>
+                  </>
+                )}
 
-              <div className="w-full h-px bg-slate-200 shrink-0" />
+                {/* Stroke Widths */}
+                {((isInkStrokeTool(activeTool) && !isHighlighterStrokeTool(activeTool)) ||
+                  activeTool === 'line' ||
+                  activeTool === 'arrow' ||
+                  activeTool === 'rect' ||
+                  activeTool === 'circle') && (
+                  <>
+                    <div className="w-full h-px bg-slate-200 shrink-0" />
+                    <div className="grid grid-cols-2 gap-1 w-full" role="group" aria-label="Strichstärke">
+                      {PEN_WIDTHS.map((w) => {
+                        const active = penWidthRatio === w.ratio;
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            aria-label={`Strichstärke ${w.label}`}
+                            title={`Strich: ${w.label}`}
+                            onClick={() => setPenWidthRatio(w.ratio)}
+                            className={`w-full h-6.5 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[#0b2545] text-white'
+                                : 'bg-slate-50 text-[#0b2545] hover:bg-slate-100'
+                            }`}
+                          >
+                            <span className={`${w.dotSizeClass} rounded-full bg-current block`} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                <div className="w-full h-px bg-slate-200 shrink-0" />
 
               {/* Stylus vs. Finger Mode */}
               <button
@@ -1728,7 +2138,8 @@ export function MitschriftStudioModal({
               </button>
             )}
           </div>
-        </aside>
+          </aside>
+        </div>
       </main>
     </div>
   );

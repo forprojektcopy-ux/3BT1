@@ -18,6 +18,11 @@ export const ADMIN_PORTRAIT_ID = 'admin_cyber_custom';
 export const ADMIN_PORTRAIT_IMAGE =
   '/assets/aistudio/Character_creation_request_for_a__7dd5e7b6_2K_7164b938.jpg';
 
+export const ANATOMIE_PORTRAIT_ID = 'anatomie_teacher_custom';
+
+export const ANATOMIE_PORTRAIT_IMAGE =
+  '/assets/aistudio/mach_die_augen_beide_offen_9467389d_533c20a9.jpg';
+
 export interface AvatarPartOption {
   id: string;
   label: string;

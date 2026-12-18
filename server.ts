@@ -7,11 +7,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { GoogleGenAI } from '@google/genai';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { createServer as createViteServer } from 'vite';
 import {
   ALLOWED_AUDIO_EXTENSIONS,
   MAX_AUDIO_SIZE_BYTES,
@@ -32,10 +30,28 @@ import {
   isValidMaterialId,
   isValidMaterialSignature,
   normalizeMaterialVisibility,
+  normalizeOptionalSubjectId,
   normalizeOptionalUnitId,
   sanitizeMaterialUrl,
   validateMaterialChunkInitRequest,
 } from './server/adminMediaPolicy.ts';
+import {
+  TEACHER_TOKEN_PREFIX,
+  type TeacherDirectoryMap,
+  type TeacherSubjectId,
+  canCallerManageExistingMaterial,
+  evaluateTeacherSubjectWrite,
+  inferSubjectIdFromUnitId,
+  maskTeacherDirectory,
+  mintTeacherSessionToken,
+  normalizeTeacherSubject,
+  resolveTeacherEmailForLogin,
+  resolveTeacherSubjectsForEmail,
+  sanitizeTeacherDirectory,
+  teacherOwnsSubjectId,
+  verifyTeacherPasscodeAsync,
+  verifyTeacherSessionToken,
+} from './server/teacherPolicy.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -43,47 +59,16 @@ const ROOT_DIR = process.cwd();
 const AUDIO_DIR = path.resolve(ROOT_DIR, 'public', 'assets', 'audio');
 const MATERIALS_DIR = path.resolve(ROOT_DIR, 'public', 'assets', 'materials');
 const MATERIALS_MANIFEST_PATH = path.resolve(MATERIALS_DIR, 'materials.manifest.json');
+const TEACHER_DATA_DIR = path.resolve(ROOT_DIR, 'server', 'data');
+const TEACHER_DIRECTORY_PATH = path.resolve(TEACHER_DATA_DIR, 'teacher-emails.json');
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
 const UPLOAD_TMP_ROOT = path.resolve(os.tmpdir(), '3bt1-audio-uploads');
 const MATERIAL_TMP_ROOT = path.resolve(os.tmpdir(), '3bt1-material-uploads');
 const BOOTSTRAPPED_ADMIN_EMAIL = 'cyber.reli29@gmail.com';
 const STALE_UPLOAD_MS = 30 * 60 * 1000;
-const ASSISTANT_SYSTEM_INSTRUCTION =
-  'Du bist ein freundlicher, klar strukturierter Lern- und Alltags-KI-Assistent (Google Gemini). Antworte standardmäßig auf Deutsch (oder in der Sprache der Frage) präzise, verständlich und hilfreich.';
-const ALLOWED_ASSISTANT_MODELS = new Set([
-  'gemini-4-hydrogen',
-  'gemini-3.5-flash-lite',
-]);
-
-interface AssistantSessionEntry {
-  steps: unknown[];
-  updatedAtMs: number;
-}
-
-const assistantSessions = new Map<string, AssistantSessionEntry>();
-
-function pruneAssistantSessions(): void {
-  const now = Date.now();
-  for (const [key, entry] of assistantSessions.entries()) {
-    if (now - entry.updatedAtMs > STALE_UPLOAD_MS) {
-      assistantSessions.delete(key);
-    }
-  }
-  while (assistantSessions.size > 120) {
-    const oldestKey = assistantSessions.keys().next().value;
-    if (!oldestKey) break;
-    assistantSessions.delete(oldestKey);
-  }
-}
-
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-}
+const TEACHER_SESSION_SECRET: Buffer = process.env.TEACHER_SESSION_SECRET?.trim()
+  ? crypto.createHash('sha256').update(process.env.TEACHER_SESSION_SECRET.trim()).digest()
+  : crypto.randomBytes(32);
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -121,6 +106,7 @@ interface PendingMaterialUploadMeta {
   ownerEmail: string;
   title: string;
   description: string;
+  subject: string | null;
   unitId: string | null;
   visibility: MaterialVisibility;
   fileName: string;
@@ -135,6 +121,9 @@ interface PendingMaterialUploadMeta {
 interface VerifiedAdmin {
   uid: string;
   email: string;
+  role: 'admin' | 'teacher';
+  teacherSubject?: TeacherSubjectId;
+  matchedTeacherSubjects: TeacherSubjectId[];
 }
 
 function loadFirebaseConfig(): FirebaseAppletConfig {
@@ -164,6 +153,28 @@ async function verifyAdminRequest(req: Request): Promise<VerifiedAdmin> {
   }
 
   const idToken = match[1];
+  const teacherDir = await readTeacherDirectory();
+
+  if (idToken.startsWith(TEACHER_TOKEN_PREFIX)) {
+    const teacher = verifyTeacherSessionToken(idToken, TEACHER_SESSION_SECRET);
+    if (!teacher) {
+      const err = new Error('Lehrer-Sitzung abgelaufen oder ungültig. Bitte neu anmelden.');
+      (err as Error & { statusCode?: number }).statusCode = 401;
+      throw err;
+    }
+    const matched = resolveTeacherSubjectsForEmail(teacherDir, teacher.email);
+    if (!matched.includes(teacher.subject)) {
+      matched.unshift(teacher.subject);
+    }
+    return {
+      uid: teacher.uid,
+      email: teacher.email,
+      role: 'teacher',
+      teacherSubject: teacher.subject,
+      matchedTeacherSubjects: matched,
+    };
+  }
+
   let decoded;
   try {
     decoded = await getAuth(adminApp).verifyIdToken(idToken);
@@ -180,8 +191,20 @@ async function verifyAdminRequest(req: Request): Promise<VerifiedAdmin> {
   }
 
   const email = (decoded.email || '').trim().toLowerCase();
+  const matchedTeacherSubjects = resolveTeacherSubjectsForEmail(teacherDir, email);
+
   if (email === BOOTSTRAPPED_ADMIN_EMAIL) {
-    return { uid: decoded.uid, email };
+    return { uid: decoded.uid, email, role: 'admin', matchedTeacherSubjects };
+  }
+
+  if (matchedTeacherSubjects.length > 0) {
+    return {
+      uid: decoded.uid,
+      email,
+      role: 'teacher',
+      teacherSubject: matchedTeacherSubjects[0],
+      matchedTeacherSubjects,
+    };
   }
 
   // Verify admin role directly against Firestore security rules using the caller's own verified ID token
@@ -199,12 +222,12 @@ async function verifyAdminRequest(req: Request): Promise<VerifiedAdmin> {
   });
 
   if (!res.ok) {
-    const err = new Error('Nur Admins dürfen Audiodateien auf dem Server verwalten.');
+    const err = new Error('Nur Admins und Lehrkräfte dürfen diese Funktion auf dem Server verwalten.');
     (err as Error & { statusCode?: number }).statusCode = 403;
     throw err;
   }
 
-  return { uid: decoded.uid, email };
+  return { uid: decoded.uid, email, role: 'admin', matchedTeacherSubjects };
 }
 
 async function cleanupStaleUploads(): Promise<void> {
@@ -356,14 +379,49 @@ async function writeMaterialManifest(items: AdminMaterialItem[]): Promise<void> 
   );
 }
 
+const TEACHER_TMP_DIRECTORY_PATH = path.resolve(os.tmpdir(), '3bt1-teacher-emails.json');
+let teacherDirectoryCache: TeacherDirectoryMap | null = null;
+
+async function readTeacherDirectory(): Promise<TeacherDirectoryMap> {
+  if (teacherDirectoryCache) {
+    return teacherDirectoryCache;
+  }
+  for (const candidatePath of [TEACHER_DIRECTORY_PATH, TEACHER_TMP_DIRECTORY_PATH]) {
+    try {
+      const raw = await fsp.readFile(candidatePath, 'utf8');
+      teacherDirectoryCache = sanitizeTeacherDirectory(JSON.parse(raw));
+      return teacherDirectoryCache;
+    } catch {
+      // try next path
+    }
+  }
+  teacherDirectoryCache = {};
+  return teacherDirectoryCache;
+}
+
+async function writeTeacherDirectory(dir: TeacherDirectoryMap): Promise<TeacherDirectoryMap> {
+  const sanitized = sanitizeTeacherDirectory(dir);
+  teacherDirectoryCache = sanitized;
+  const serialized = JSON.stringify(sanitized, null, 2);
+  try {
+    await fsp.mkdir(TEACHER_DATA_DIR, { recursive: true });
+    await fsp.writeFile(TEACHER_DIRECTORY_PATH, serialized, 'utf8');
+  } catch {
+    await fsp.writeFile(TEACHER_TMP_DIRECTORY_PATH, serialized, 'utf8').catch(() => {});
+  }
+  return sanitized;
+}
+
 function sendAuthOrServerError(res: Response, error: unknown, fallbackMessage: string): void {
-  const statusCode =
-    typeof error === 'object' &&
-    error !== null &&
-    'statusCode' in error &&
-    typeof (error as { statusCode?: unknown }).statusCode === 'number'
-      ? (error as { statusCode: number }).statusCode
+  const rawStatus =
+    typeof error === 'object' && error !== null
+      ? 'statusCode' in error && typeof (error as { statusCode?: unknown }).statusCode === 'number'
+        ? (error as { statusCode: number }).statusCode
+        : 'status' in error && typeof (error as { status?: unknown }).status === 'number'
+        ? (error as { status: number }).status
+        : 500
       : 500;
+  const statusCode = rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
   const message =
     statusCode < 500 && error instanceof Error ? error.message : fallbackMessage;
   res.status(statusCode).json({ error: message });
@@ -431,6 +489,171 @@ async function startServer(): Promise<void> {
     res.json({ audio });
   });
 
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
+  // Teacher email bindings directory (masked for unauthenticated visitors, full for authenticated Admins/Teachers) & password-verified login
+  app.get('/api/teacher/directory', async (req: Request, res: Response) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const subjects = await readTeacherDirectory();
+      let caller: VerifiedAdmin | null = null;
+      if (req.headers.authorization) {
+        try {
+          caller = await verifyAdminRequest(req);
+        } catch {
+          caller = null;
+        }
+      }
+      res.json({
+        subjects: caller ? subjects : maskTeacherDirectory(subjects),
+        matchedSubjects: caller?.matchedTeacherSubjects || [],
+      });
+    } catch (error) {
+      sendAuthOrServerError(res, error, 'Lehrer-Verzeichnis konnte nicht geladen werden.');
+    }
+  });
+
+  app.post(
+    '/api/teacher/login',
+    express.json({ limit: '16kb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const subject = normalizeTeacherSubject(req.body?.subject);
+        if (!subject) {
+          res.status(400).json({ error: 'Bitte wähle ein gültiges Unterrichtsfach aus.' });
+          return;
+        }
+
+        const teacherName = await verifyTeacherPasscodeAsync(
+          subject,
+          req.body?.password,
+          process.env.TEACHER_PASSCODES_JSON
+        );
+        if (!teacherName) {
+          res.status(401).json({
+            error: 'Das Lehrer-Passwort stimmt für dieses Fach nicht.',
+          });
+          return;
+        }
+
+        const directory = await readTeacherDirectory();
+        const emailCheck = resolveTeacherEmailForLogin(
+          directory,
+          subject,
+          req.body?.email,
+          req.body?.useSiblingEmail === true
+        );
+        if (!emailCheck.ok) {
+          res.status(400).json({ error: emailCheck.error });
+          return;
+        }
+
+        const nextDirectory = await writeTeacherDirectory({
+          ...directory,
+          [subject]: {
+            subject,
+            email: emailCheck.email,
+            teacherName,
+            updatedAtIso: new Date().toISOString(),
+          },
+        });
+
+        const { token, session } = mintTeacherSessionToken(
+          { subject, teacherName, email: emailCheck.email },
+          TEACHER_SESSION_SECRET
+        );
+        const matchedSubjects = resolveTeacherSubjectsForEmail(nextDirectory, emailCheck.email);
+        if (!matchedSubjects.includes(subject)) {
+          matchedSubjects.unshift(subject);
+        }
+        res.json({ token, session, directory: nextDirectory, matchedSubjects });
+      } catch (error) {
+        sendAuthOrServerError(res, error, 'Lehrer-Anmeldung fehlgeschlagen.');
+      }
+    }
+  );
+
+  app.post(
+    '/api/teacher/link-google',
+    express.json({ limit: '16kb' }),
+    async (req: Request, res: Response) => {
+      try {
+        const subject = normalizeTeacherSubject(req.body?.subject);
+        if (!subject) {
+          res.status(400).json({ error: 'Bitte wähle ein gültiges Unterrichtsfach aus.' });
+          return;
+        }
+
+        const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+        if (!idToken) {
+          res.status(401).json({ error: 'Google-Anmeldetoken fehlt.' });
+          return;
+        }
+
+        let decoded;
+        try {
+          decoded = await getAuth(adminApp).verifyIdToken(idToken);
+        } catch {
+          res.status(401).json({ error: 'Google-Sitzungstoken ist ungültig oder abgelaufen.' });
+          return;
+        }
+        if (decoded.email_verified !== true || !decoded.email) {
+          res.status(403).json({ error: 'Bitte verwende ein bestätigtes Google-Konto.' });
+          return;
+        }
+
+        const googleEmail = decoded.email.trim().toLowerCase();
+        let teacherName: string | null = null;
+        if (typeof req.body?.password === 'string' && req.body.password.trim()) {
+          teacherName = await verifyTeacherPasscodeAsync(
+            subject,
+            req.body.password,
+            process.env.TEACHER_PASSCODES_JSON
+          );
+          if (!teacherName) {
+            res.status(401).json({ error: 'Das Lehrer-Passwort stimmt für dieses Fach nicht.' });
+            return;
+          }
+        } else {
+          const authHeader = req.headers.authorization || '';
+          const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+          const bearer = match?.[1] || '';
+          if (!bearer.startsWith(TEACHER_TOKEN_PREFIX)) {
+            res.status(401).json({ error: 'Lehrer-Passwort oder aktive Lehrer-Sitzung erforderlich.' });
+            return;
+          }
+          const session = verifyTeacherSessionToken(bearer, TEACHER_SESSION_SECRET);
+          if (!session || session.subject !== subject) {
+            res.status(401).json({ error: 'Lehrer-Sitzung abgelaufen. Bitte erneut anmelden.' });
+            return;
+          }
+          teacherName = session.teacherName;
+        }
+
+        const directory = await readTeacherDirectory();
+        const nextDirectory = await writeTeacherDirectory({
+          ...directory,
+          [subject]: {
+            subject,
+            email: googleEmail,
+            teacherName,
+            updatedAtIso: new Date().toISOString(),
+          },
+        });
+        const matchedSubjects = resolveTeacherSubjectsForEmail(nextDirectory, googleEmail);
+        if (!matchedSubjects.includes(subject)) {
+          matchedSubjects.unshift(subject);
+        }
+        res.json({ directory: nextDirectory, matchedSubjects });
+      } catch (error) {
+        sendAuthOrServerError(res, error, 'Google-Konto konnte nicht verknüpft werden.');
+      }
+    }
+  );
+
   // Chunked upload initialization (Admin only)
   app.post(
     '/api/admin/audio/upload/init',
@@ -449,6 +672,16 @@ async function startServer(): Promise<void> {
         if (!validation.ok) {
           res.status(400).json({ error: validation.error });
           return;
+        }
+
+        if (admin.role === 'teacher') {
+          const unitSubject = inferSubjectIdFromUnitId(validation.unitId);
+          if (!teacherOwnsSubjectId(admin.matchedTeacherSubjects, unitSubject)) {
+            res.status(403).json({
+              error: 'Du kannst Audio-Dateien nur für deine eigenen Unterrichtsfächer hochladen.',
+            });
+            return;
+          }
         }
 
         await cleanupStaleUploads();
@@ -675,14 +908,23 @@ async function startServer(): Promise<void> {
     }
   );
 
-  // Remove server-hosted custom audio for a unit (Admin only)
+  // Remove server-hosted custom audio for a unit (Admin or subject teacher)
   app.delete('/api/admin/audio/:unitId', async (req: Request, res: Response) => {
     try {
-      await verifyAdminRequest(req);
+      const admin = await verifyAdminRequest(req);
       const { unitId } = req.params;
       if (!isValidUnitId(unitId)) {
         res.status(400).json({ error: 'Ungültige Lerneinheits-ID.' });
         return;
+      }
+      if (admin.role === 'teacher') {
+        const unitSubject = inferSubjectIdFromUnitId(unitId);
+        if (!teacherOwnsSubjectId(admin.matchedTeacherSubjects, unitSubject)) {
+          res.status(403).json({
+            error: 'Du kannst Audio-Dateien nur für deine eigenen Unterrichtsfächer löschen.',
+          });
+          return;
+        }
       }
       await removeUnitAudioFiles(unitId);
       res.json({ ok: true });
@@ -698,13 +940,16 @@ async function startServer(): Promise<void> {
     res.json({ items: filterMaterialsForRole(all, false) });
   });
 
-  // Admin full list (includes admin_only material drops & notes)
+  // Admin full list (includes admin_only material drops & notes; teachers only see their own subjects)
   app.get('/api/admin/materials', async (req: Request, res: Response) => {
     try {
-      await verifyAdminRequest(req);
+      const caller = await verifyAdminRequest(req);
       res.setHeader('Cache-Control', 'no-store');
       const all = await readMaterialManifest();
-      res.json({ items: filterMaterialsForRole(all, true) });
+      const visible = filterMaterialsForRole(all, true).filter((item) =>
+        canCallerManageExistingMaterial(caller, item)
+      );
+      res.json({ items: visible });
     } catch (error) {
       sendAuthOrServerError(res, error, 'Materialien konnten nicht geladen werden.');
     }
@@ -724,8 +969,20 @@ async function startServer(): Promise<void> {
             ? req.body.description.trim().slice(0, 600)
             : '';
         const externalUrl = sanitizeMaterialUrl(req.body?.externalUrl);
+        const subject = normalizeOptionalSubjectId(req.body?.subject);
         const unitId = normalizeOptionalUnitId(req.body?.unitId);
         const visibility = normalizeMaterialVisibility(req.body?.visibility);
+
+        const subjectCheck = evaluateTeacherSubjectWrite({
+          role: admin.role,
+          matchedTeacherSubjects: admin.matchedTeacherSubjects,
+          requestedSubject: subject,
+          requestedUnitId: unitId,
+        });
+        if (subjectCheck.ok === false) {
+          res.status(subjectCheck.statusCode).json({ error: subjectCheck.error });
+          return;
+        }
 
         if (!title) {
           res.status(400).json({ error: 'Bitte gib einen Titel für das Material ein.' });
@@ -744,6 +1001,7 @@ async function startServer(): Promise<void> {
           category: 'note',
           title,
           description,
+          subject: subjectCheck.effectiveSubject,
           unitId,
           visibility,
           fileName: null,
@@ -776,6 +1034,7 @@ async function startServer(): Promise<void> {
         const validation = validateMaterialChunkInitRequest({
           title: req.body?.title,
           description: req.body?.description,
+          subject: req.body?.subject,
           unitId: req.body?.unitId,
           visibility: req.body?.visibility,
           fileName: req.body?.fileName,
@@ -786,6 +1045,17 @@ async function startServer(): Promise<void> {
 
         if (!validation.ok) {
           res.status(400).json({ error: validation.error });
+          return;
+        }
+
+        const subjectCheck = evaluateTeacherSubjectWrite({
+          role: admin.role,
+          matchedTeacherSubjects: admin.matchedTeacherSubjects,
+          requestedSubject: validation.subject,
+          requestedUnitId: validation.unitId,
+        });
+        if (subjectCheck.ok === false) {
+          res.status(subjectCheck.statusCode).json({ error: subjectCheck.error });
           return;
         }
 
@@ -807,6 +1077,7 @@ async function startServer(): Promise<void> {
           ownerEmail: admin.email,
           title: validation.title,
           description: validation.description,
+          subject: subjectCheck.effectiveSubject,
           unitId: validation.unitId,
           visibility: validation.visibility,
           fileName: validation.fileName,
@@ -998,6 +1269,7 @@ async function startServer(): Promise<void> {
           category: meta.category,
           title: meta.title,
           description: meta.description,
+          subject: meta.subject ?? null,
           unitId: meta.unitId,
           visibility: meta.visibility,
           fileName: meta.fileName,
@@ -1030,7 +1302,7 @@ async function startServer(): Promise<void> {
     express.json({ limit: '16kb' }),
     async (req: Request, res: Response) => {
       try {
-        await verifyAdminRequest(req);
+        const caller = await verifyAdminRequest(req);
         const { id } = req.params;
         if (!isValidMaterialId(id)) {
           res.status(400).json({ error: 'Ungültige Material-ID.' });
@@ -1044,6 +1316,13 @@ async function startServer(): Promise<void> {
         }
 
         const current = items[idx];
+        if (!canCallerManageExistingMaterial(caller, current)) {
+          res.status(403).json({
+            error: 'Du kannst nur Unterlagen in deinen eigenen Unterrichtsfächern bearbeiten.',
+          });
+          return;
+        }
+
         const next: AdminMaterialItem = {
           ...current,
           visibility:
@@ -1070,7 +1349,7 @@ async function startServer(): Promise<void> {
 
   app.delete('/api/admin/materials/:id', async (req: Request, res: Response) => {
     try {
-      await verifyAdminRequest(req);
+      const caller = await verifyAdminRequest(req);
       const { id } = req.params;
       if (!isValidMaterialId(id)) {
         res.status(400).json({ error: 'Ungültige Material-ID.' });
@@ -1081,6 +1360,13 @@ async function startServer(): Promise<void> {
       const target = items.find((i) => i.id === id);
       if (!target) {
         res.status(404).json({ error: 'Material nicht gefunden.' });
+        return;
+      }
+
+      if (!canCallerManageExistingMaterial(caller, target)) {
+        res.status(403).json({
+          error: 'Du kannst nur Unterlagen in deinen eigenen Unterrichtsfächern löschen.',
+        });
         return;
       }
 
@@ -1099,237 +1385,44 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Floating Google Gemini AI Assistant endpoint (stateless Interactions API with optional in-memory turn replay)
-  app.post(
-    '/api/assistant/chat',
-    express.json({ limit: '4mb' }),
-    async (req: Request, res: Response) => {
-      try {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({
-            error:
-              'KI-Assistent ist auf dem Server noch nicht verbunden (GEMINI_API_KEY fehlt). Du kannst rechts oben direkt „Gemini öffnen“ nutzen.',
-          });
-          return;
-        }
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' });
+  });
 
-        const requestedModel =
-          typeof req.body?.model === 'string' ? req.body.model.trim() : '';
-        const model = ALLOWED_ASSISTANT_MODELS.has(requestedModel)
-          ? requestedModel
-          : 'gemini-4-hydrogen';
-
-        const rawMessages = Array.isArray(req.body?.messages)
-          ? (req.body.messages as { role?: unknown; text?: unknown }[])
-          : [];
-        const cleanMessages = rawMessages
-          .filter(
-            (m) =>
-              (m?.role === 'user' || m?.role === 'model') &&
-              typeof m.text === 'string' &&
-              m.text.trim().length > 0
-          )
-          .slice(-20)
-          .map((m) => ({
-            role: m.role as 'user' | 'model',
-            text: String(m.text).trim().slice(0, 4000),
-          }));
-
-        if (cleanMessages.length === 0) {
-          res.status(400).json({ error: 'Bitte gib eine Nachricht ein.' });
-          return;
-        }
-
-        const lastMsg = cleanMessages[cleanMessages.length - 1];
-        if (lastMsg.role !== 'user') {
-          res.status(400).json({ error: 'Letzte Nachricht muss vom Benutzer stammen.' });
-          return;
-        }
-
-        let attachedImage: { mime_type: string; data: string } | null = null;
-        if (typeof req.body?.attachedImageDataUrl === 'string') {
-          const imgMatch = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
-            req.body.attachedImageDataUrl.trim()
-          );
-          if (imgMatch && imgMatch[2].length <= 3_500_000) {
-            attachedImage = {
-              mime_type: imgMatch[1],
-              data: imgMatch[2],
-            };
-          }
-        }
-
-        const incomingSessionId =
-          typeof req.body?.sessionId === 'string' &&
-          /^[a-zA-Z0-9_-]{8,64}$/.test(req.body.sessionId.trim())
-            ? req.body.sessionId.trim()
-            : crypto.randomUUID();
-
-        pruneAssistantSessions();
-        const existingSession = assistantSessions.get(incomingSessionId);
-
-        const currentUserContent: Array<
-          | { type: 'text'; text: string }
-          | { type: 'image'; mime_type: string; data: string }
-        > = [];
-        if (attachedImage) {
-          currentUserContent.push({
-            type: 'image',
-            mime_type: attachedImage.mime_type,
-            data: attachedImage.data,
-          });
-        }
-        currentUserContent.push({
-          type: 'text',
-          text: lastMsg.text,
-        });
-
-        let interactionInput: unknown;
-        if (existingSession && existingSession.steps.length > 0) {
-          interactionInput = [
-            ...existingSession.steps,
-            { type: 'user_input', content: currentUserContent },
-          ];
-        } else if (cleanMessages.length > 1) {
-          const historyLines = cleanMessages
-            .slice(0, -1)
-            .map((m) => `${m.role === 'user' ? 'Nutzer' : 'Assistent'}: ${m.text}`)
-            .join('\n');
-          const promptWithHistory = `Bisheriger Gesprächsverlauf:\n${historyLines}\n\nAktuelle Frage:\n${lastMsg.text}`;
-          interactionInput = attachedImage
-            ? [
-                {
-                  type: 'image',
-                  mime_type: attachedImage.mime_type,
-                  data: attachedImage.data,
-                },
-                { type: 'text', text: promptWithHistory },
-              ]
-            : promptWithHistory;
-        } else {
-          interactionInput = attachedImage ? currentUserContent : lastMsg.text;
-        }
-
-        const runInteraction = async (targetModel: string) => {
-          return ai.interactions.create({
-            model: targetModel,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            input: interactionInput as any,
-            system_instruction: ASSISTANT_SYSTEM_INSTRUCTION,
-            ...(targetModel === 'gemini-4-hydrogen'
-              ? { generation_config: { thinking_level: 'low' } }
-              : {}),
-            store: false,
-          });
-        };
-
-        let usedModel = model;
-        let interaction;
-        try {
-          if (model === 'gemini-4-hydrogen') {
-            interaction = await Promise.race([
-              runInteraction(model),
-              new Promise<never>((_resolve, reject) => {
-                setTimeout(() => reject(new Error('503_TIMEOUT_FALLBACK')), 6500);
-              }),
-            ]);
-          } else {
-            interaction = await runInteraction(model);
-          }
-        } catch (primaryErr) {
-          const primaryMsg = primaryErr instanceof Error ? primaryErr.message : '';
-          const status =
-            typeof (primaryErr as { status?: unknown })?.status === 'number'
-              ? (primaryErr as { status: number }).status
-              : 0;
-          if (
-            model === 'gemini-4-hydrogen' &&
-            (primaryMsg === '503_TIMEOUT_FALLBACK' ||
-              status === 503 ||
-              primaryMsg.includes('503') ||
-              primaryMsg.includes('service_unavailable') ||
-              primaryMsg.includes('high demand'))
-          ) {
-            usedModel = 'gemini-3.5-flash-lite';
-            interaction = await runInteraction('gemini-3.5-flash-lite');
-          } else {
-            throw primaryErr;
-          }
-        }
-
-        const replyText =
-          interaction.output_text?.trim() ||
-          'Keine Textantwort erhalten. Bitte formuliere deine Frage noch einmal.';
-
-        const nextSteps = Array.isArray(interaction.steps)
-          ? existingSession && existingSession.steps.length > 0
-            ? [
-                ...existingSession.steps,
-                { type: 'user_input', content: currentUserContent },
-                ...interaction.steps,
-              ]
-            : [
-                { type: 'user_input', content: currentUserContent },
-                ...interaction.steps,
-              ]
-          : [];
-
-        if (nextSteps.length > 0) {
-          assistantSessions.set(incomingSessionId, {
-            steps: nextSteps.slice(-40),
-            updatedAtMs: Date.now(),
-          });
-        }
-
-        res.json({
-          reply: replyText,
-          sessionId: incomingSessionId,
-          model: usedModel,
-        });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : '';
-        const status =
-          typeof (error as { status?: unknown })?.status === 'number'
-            ? (error as { status: number }).status
-            : 0;
-        if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || status === 429) {
-          res.status(429).json({
-            error:
-              'Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment oder probiere Gemini Lite.',
-          });
-          return;
-        }
-        if (
-          status === 503 ||
-          msg.includes('503') ||
-          msg.includes('service_unavailable') ||
-          msg.includes('high demand')
-        ) {
-          res.status(503).json({
-            error:
-              'Der Google KI-Dienst ist gerade kurz überlastet. Bitte versuche es in wenigen Sekunden erneut.',
-          });
-          return;
-        }
-        if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
-          res.status(503).json({
-            error:
-              'Der Server-API-Schlüssel ist ungültig oder nicht freigegeben. Du kannst rechts oben „Gemini öffnen“ verwenden.',
-          });
-          return;
-        }
-        console.error('Assistant chat error:', error);
-        res.status(500).json({
-          error: 'Antwort konnte gerade nicht abgerufen werden. Bitte erneut versuchen.',
-        });
-      }
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api/')) {
+      sendAuthOrServerError(res, err, 'Serverfehler bei der Anfrage.');
+      return;
     }
-  );
+    next(err);
+  });
 
   const httpServer = http.createServer(app);
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && !process.argv.includes('--prod')) {
+    app.get(['/sw.js', '/dev-sw.js'], (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.send(
+        `self.addEventListener('install', () => self.skipWaiting());\n` +
+          `self.addEventListener('activate', (event) => {\n` +
+          `  event.waitUntil((async () => {\n` +
+          `    try {\n` +
+          `      const keys = await caches.keys();\n` +
+          `      await Promise.all(keys.map((k) => caches.delete(k)));\n` +
+          `      await self.registration.unregister();\n` +
+          `    } finally {\n` +
+          `      const clients = await self.clients.matchAll({ type: 'window' });\n` +
+          `      for (const client of clients) {\n` +
+          `        client.navigate(client.url);\n` +
+          `      }\n` +
+          `    }\n` +
+          `  })());\n` +
+          `});\n`
+      );
+    });
+
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -1340,8 +1433,23 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(DIST_DIR));
+    app.use(
+      express.static(DIST_DIR, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(DIST_DIR, 'index.html'));
     });
   }

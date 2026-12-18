@@ -302,3 +302,113 @@ export function buildArrowheadGeometry(
     headPolygon: [tip, wingA, notch, wingB],
   };
 }
+
+/**
+ * Builds an expressive fountain-pen / calligraphy ribbon whose stroke thickness modulates
+ * smoothly with the angle between writing direction and a classic ~35deg slanted nib.
+ */
+export function buildCalligraphyPolygon(
+  pts: readonly WorksheetStrokePoint[],
+  widthPx: number,
+  heightPx: number,
+  baseWidthRatio: number,
+  nibAngleRad = -0.61
+): InkPoint2D[] {
+  const path = buildSmoothedPixelPath(pts, widthPx, heightPx);
+  if (path.length === 0) return [];
+
+  const maxRadius = Math.max(1.5, baseWidthRatio * widthPx * 0.9);
+  if (path.length === 1) {
+    const p = path[0];
+    const rx = maxRadius;
+    const ry = Math.max(0.7, maxRadius * 0.34);
+    const cosA = Math.cos(nibAngleRad);
+    const sinA = Math.sin(nibAngleRad);
+    return [
+      { x: p.x - rx * cosA + ry * sinA, y: p.y - rx * sinA - ry * cosA },
+      { x: p.x + rx * cosA + ry * sinA, y: p.y + rx * sinA - ry * cosA },
+      { x: p.x + rx * cosA - ry * sinA, y: p.y + rx * sinA + ry * cosA },
+      { x: p.x - rx * cosA - ry * sinA, y: p.y - rx * sinA + ry * cosA },
+    ];
+  }
+
+  const leftPts: InkPoint2D[] = [];
+  const rightPts: InkPoint2D[] = [];
+  let prevR = maxRadius * 0.72;
+
+  for (let i = 0; i < path.length; i++) {
+    const prev = path[Math.max(0, i - 1)];
+    const next = path[Math.min(path.length - 1, i + 1)];
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    const len = Math.hypot(tx, ty);
+    if (len < 1e-5) {
+      tx = 1;
+      ty = 0;
+    } else {
+      tx /= len;
+      ty /= len;
+    }
+    const strokeAngle = Math.atan2(ty, tx);
+    // Perpendicular to nib produces bold downstrokes; parallel produces crisp hairlines
+    const angleWeight = 0.28 + 0.72 * Math.abs(Math.sin(strokeAngle - nibAngleRad));
+    const pressureWeight = 0.72 + path[i].p * 0.56;
+    const distFromEnd = path.length - 1 - i;
+    const taper = distFromEnd === 0 ? 0.55 : distFromEnd === 1 ? 0.8 : 1;
+    const rawR = Math.max(0.65, maxRadius * angleWeight * pressureWeight * taper);
+    prevR = i === 0 ? rawR : prevR * 0.45 + rawR * 0.55;
+
+    const nx = -ty;
+    const ny = tx;
+    leftPts.push({ x: path[i].x + nx * prevR, y: path[i].y + ny * prevR });
+    rightPts.push({ x: path[i].x - nx * prevR, y: path[i].y - ny * prevR });
+  }
+
+  const polygon: InkPoint2D[] = [];
+  for (const pt of leftPts) polygon.push(pt);
+  for (let i = rightPts.length - 1; i >= 0; i--) polygon.push(rightPts[i]);
+  return polygon;
+}
+
+/**
+ * Generates deterministic graphite grain offsets along a pencil path so pencil strokes
+ * have realistic texture without flickering across redraws.
+ */
+export function buildPencilGrainDots(
+  pts: readonly WorksheetStrokePoint[],
+  widthPx: number,
+  heightPx: number,
+  baseWidthRatio: number,
+  seedKey: string
+): { x: number; y: number; r: number; alpha: number }[] {
+  const path = buildSmoothedPixelPath(pts, widthPx, heightPx);
+  if (path.length === 0) return [];
+  let hash = 2166136261;
+  for (let i = 0; i < seedKey.length; i++) {
+    hash ^= seedKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const nextRand = () => {
+    hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
+    return hash / 4294967296;
+  };
+
+  const spread = Math.max(1.6, baseWidthRatio * widthPx * 0.72);
+  const dots: { x: number; y: number; r: number; alpha: number }[] = [];
+  const stride = path.length > 60 ? 2 : 1;
+  for (let i = 0; i < path.length; i += stride) {
+    const pt = path[i];
+    const count = 2;
+    for (let g = 0; g < count; g++) {
+      const ang = nextRand() * Math.PI * 2;
+      const dist = nextRand() * spread;
+      dots.push({
+        x: pt.x + Math.cos(ang) * dist,
+        y: pt.y + Math.sin(ang) * dist,
+        r: Math.max(0.55, spread * (0.18 + nextRand() * 0.22)),
+        alpha: 0.22 + nextRand() * 0.34,
+      });
+    }
+  }
+  return dots;
+}

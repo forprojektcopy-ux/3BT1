@@ -36,6 +36,7 @@ export interface AdminMaterialItem {
   category: MaterialCategory;
   title: string;
   description: string;
+  subject?: string | null;
   unitId: string | null;
   visibility: MaterialVisibility;
   fileName: string | null;
@@ -210,6 +211,26 @@ export function normalizeMaterialVisibility(raw: unknown): MaterialVisibility {
   return raw === 'public' ? 'public' : 'admin_only';
 }
 
+export const VALID_SUBJECT_IDS = new Set([
+  'anatomie',
+  'biologie',
+  'org_chemie',
+  'ana_chemie',
+  'italienisch',
+  'deutsch',
+  'geschichte',
+  'englisch',
+  'mathematik',
+  'physik',
+  'religion',
+]);
+
+export function normalizeOptionalSubjectId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  return VALID_SUBJECT_IDS.has(cleaned) ? cleaned : null;
+}
+
 export function normalizeOptionalUnitId(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   return isValidUnitId(raw.trim()) ? raw.trim() : null;
@@ -218,6 +239,7 @@ export function normalizeOptionalUnitId(raw: unknown): string | null {
 export function validateMaterialChunkInitRequest(input: {
   title: unknown;
   description: unknown;
+  subject?: unknown;
   unitId: unknown;
   visibility: unknown;
   fileName: unknown;
@@ -229,6 +251,7 @@ export function validateMaterialChunkInitRequest(input: {
       ok: true;
       title: string;
       description: string;
+      subject: string | null;
       unitId: string | null;
       visibility: MaterialVisibility;
       fileName: string;
@@ -288,6 +311,7 @@ export function validateMaterialChunkInitRequest(input: {
     ok: true,
     title,
     description,
+    subject: normalizeOptionalSubjectId(input.subject),
     unitId: normalizeOptionalUnitId(input.unitId),
     visibility: normalizeMaterialVisibility(input.visibility),
     fileName: cleanFileName,

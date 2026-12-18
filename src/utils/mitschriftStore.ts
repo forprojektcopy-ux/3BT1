@@ -2,6 +2,7 @@ import type {
   MitschriftImageLayer,
   MitschriftPage,
   MitschriftTemplate,
+  StrokeToolId,
   StudentNoteDoc,
   SubjectId,
   WorksheetStroke,
@@ -9,6 +10,23 @@ import type {
 } from '../types';
 import { safeGetLocal, safeSetLocal } from './storage';
 import { BLUEPRINT_LIMITS } from './validation';
+
+const VALID_STROKE_TOOLS: ReadonlySet<string> = new Set<StrokeToolId>([
+  'pen',
+  'fineliner',
+  'fountain',
+  'pencil',
+  'brush',
+  'dashed',
+  'highlighter',
+  'neon',
+]);
+
+function normalizeStrokeTool(raw: unknown): StrokeToolId {
+  return typeof raw === 'string' && VALID_STROKE_TOOLS.has(raw)
+    ? (raw as StrokeToolId)
+    : 'pen';
+}
 
 const LOCAL_NOTES_META_KEY = '3bt1_mitschrift_notes_v1';
 const LOCAL_NOTE_PAGES_PREFIX = '3bt1_mitschrift_pages_v1_';
@@ -48,7 +66,7 @@ export function clampPagesForStorage(pages: MitschriftPage[]): MitschriftPage[] 
       .slice(-BLUEPRINT_LIMITS.NOTE_STROKES_MAX)
       .map((s) => ({
         id: String(s.id || `st-${idx}`).slice(0, 64),
-        tool: s.tool === 'highlighter' ? 'highlighter' : 'pen',
+        tool: normalizeStrokeTool(s.tool),
         color: String(s.color || '#0b2545').slice(0, 24),
         widthRatio: Number.isFinite(s.widthRatio) ? s.widthRatio : 0.0036,
         points: Array.isArray(s.points)

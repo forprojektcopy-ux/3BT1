@@ -10,6 +10,7 @@ import {
   formatRelativeActivity,
   formatTimeoutRemaining,
   generateChronoChatId,
+  isUnauthorizedDomainError,
   isValidDocId,
   mapFirebaseAuthError,
   sanitizeCompletedItems,
@@ -174,6 +175,12 @@ test('filterTestsBySubject and filterDonationsBySubject filter cleanly', () => {
 test('mapFirebaseAuthError returns German actionable messages', () => {
   assert.match(mapFirebaseAuthError({ code: 'auth/operation-not-allowed' }), /Firebase Console/);
   assert.match(mapFirebaseAuthError({ code: 'auth/wrong-password' }), /falsch/);
+  assert.match(
+    mapFirebaseAuthError({ code: 'auth/unauthorized-domain' }),
+    /Authorized domains/
+  );
+  assert.equal(isUnauthorizedDomainError({ code: 'auth/unauthorized-domain' }), true);
+  assert.equal(isUnauthorizedDomainError({ code: 'auth/wrong-password' }), false);
 });
 
 test('formatDurationGerman and formatRelativeActivity format user stats properly', () => {

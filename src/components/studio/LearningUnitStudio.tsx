@@ -7,6 +7,7 @@ import {
   Headphones,
   Layers,
   Network,
+  Presentation,
   X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -21,6 +22,7 @@ import {
 import { FlashcardsModule } from './FlashcardsModule';
 import { MediaAndSlidesModule } from './MediaAndSlidesModule';
 import { MindmapModule } from './MindmapModule';
+import { PowerPointModule } from './PowerPointModule';
 import { PracticeTestModule } from './PracticeTestModule';
 import { SummaryModule } from './SummaryModule';
 
@@ -89,6 +91,16 @@ function buildStudioSteps(
   }
 
   rawSteps.push(
+    {
+      id: 'powerpoint',
+      label: 'PowerPoint & Export',
+      mobileLabel: 'PowerPoint',
+      comfortNote:
+        unit.slides.length > 0
+          ? `Alle ${unit.slides.length} PowerPoint-Folien ansehen & als .pptx / PNG exportieren`
+          : `Strukturierte PowerPoint-Folien zu allen ${unit.summarySections.length} Kapiteln ansehen & als .pptx exportieren`,
+      icon: Presentation,
+    },
     {
       id: 'summary',
       label: 'Lernzusammenfassung',
@@ -433,6 +445,10 @@ export function LearningUnitStudio({
               mediaExternalUrl={unit.mediaExternalUrl}
               mediaExternalLabel={unit.mediaExternalLabel}
             />
+          )}
+
+          {resolvedActiveStep === 'powerpoint' && (
+            <PowerPointModule test={test} />
           )}
 
           {resolvedActiveStep === 'summary' && (

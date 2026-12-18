@@ -46,18 +46,20 @@
 }
 
 /* Leuchtende Spielertitel (vom Admin vergeben) */
-.player-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #ffffff;
-  white-space: nowrap;
+@layer components {
+  .player-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #ffffff;
+    white-space: nowrap;
+  }
 }
 
 .glow-cyber {
@@ -293,12 +295,27 @@
   animation: quizReveal 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes teacherSubjectAura {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.72), 0 0 18px rgba(20, 184, 166, 0.45), 0 0 28px rgba(250, 204, 21, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.98), 0 0 28px rgba(20, 184, 166, 0.75), 0 0 42px rgba(250, 204, 21, 0.36);
+  }
+}
+
+.teacher-subject-glow {
+  border-color: #10b981 !important;
+  animation: teacherSubjectAura 2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .glow-cyber,
   .glow-gold,
   .glow-holo,
   .glow-plasma,
   .glow-vip,
+  .teacher-subject-glow,
   .animate-mascot-bounce,
   .animate-mascot-float,
   .animate-card-enter,

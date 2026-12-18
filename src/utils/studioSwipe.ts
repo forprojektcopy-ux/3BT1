@@ -1,5 +1,6 @@
 export type StudioStepId =
   | 'media'
+  | 'powerpoint'
   | 'summary'
   | 'mindmap'
   | 'flashcards'
@@ -7,6 +8,7 @@ export type StudioStepId =
 
 export const STUDIO_STEP_ORDER: StudioStepId[] = [
   'media',
+  'powerpoint',
   'summary',
   'mindmap',
   'flashcards',

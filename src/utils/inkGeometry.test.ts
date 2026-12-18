@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildArrowheadGeometry,
+  buildCalligraphyPolygon,
   buildInkRibbonPolygon,
+  buildPencilGrainDots,
   buildSmoothedPixelPath,
   smoothIncomingPoint,
   snapShapeEndPoint,
@@ -101,4 +103,34 @@ describe('inkGeometry (Smooth Ink Ribbon & Shape Snapping)', () => {
       }
     }
   });
+
+  it('builds finite slanted calligraphy nib polygons and deterministic pencil grain dots', () => {
+    const cal = buildCalligraphyPolygon(
+      [
+        { x: 0.15, y: 0.3, p: 0.5 },
+        { x: 0.35, y: 0.35, p: 0.8 },
+        { x: 0.55, y: 0.25, p: 0.6 },
+      ],
+      1000,
+      700,
+      0.004
+    );
+    assert.ok(cal.length >= 6);
+    cal.forEach((pt) => {
+      assert.ok(Number.isFinite(pt.x) && Number.isFinite(pt.y));
+    });
+
+    const pts = [
+      { x: 0.2, y: 0.2, p: 0.5 },
+      { x: 0.4, y: 0.25, p: 0.7 },
+    ];
+    const dotsA = buildPencilGrainDots(pts, 1000, 700, 0.0035, 'stroke-abc');
+    const dotsB = buildPencilGrainDots(pts, 1000, 700, 0.0035, 'stroke-abc');
+    assert.ok(dotsA.length > 0);
+    assert.deepEqual(dotsA, dotsB);
+    dotsA.forEach((d) => {
+      assert.ok(Number.isFinite(d.x) && Number.isFinite(d.y) && d.r > 0 && d.alpha > 0 && d.alpha <= 1);
+    });
+  });
 });
+

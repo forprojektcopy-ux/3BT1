@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import { GraduationCap } from 'lucide-react';
 import {
   ADMIN_PORTRAIT_ID,
   ADMIN_PORTRAIT_IMAGE,
+  ANATOMIE_PORTRAIT_ID,
+  ANATOMIE_PORTRAIT_IMAGE,
   AVATAR_EYES,
   AVATAR_HAIRS,
   AVATAR_MOUTHS,
   AVATAR_OUTFITS,
 } from '../constants/assets';
-import type { AvatarConfig, PublicProfile } from '../types';
-import { BLUEPRINT_LIMITS, validateUsernameInput } from '../utils/validation';
+import { TEACHER_SUBJECT_OPTIONS } from '../constants/subjects';
+import { setManualAnatomieCustomAvatarPreference } from '../services/firestoreService';
+import type { AvatarConfig, PublicProfile, TeacherSubjectId } from '../types';
+import { BLUEPRINT_LIMITS, mapFirebaseAuthError, validateUsernameInput } from '../utils/validation';
 import { AvatarCanvas } from './AvatarCanvas';
 import { MascotAvatar } from './MascotAvatar';
 
@@ -16,8 +21,15 @@ interface ProfileViewProps {
   profile: PublicProfile;
   email: string;
   isAdmin: boolean;
+  isCloudAdmin?: boolean;
+  isTeacher?: boolean;
+  teacherSubject?: TeacherSubjectId | null;
+  linkedGoogleEmail?: string | null;
   isEarlyAccess?: boolean;
+  isTeacherSession?: boolean;
   onRequestLogin?: () => void;
+  onLinkGoogle?: () => Promise<void> | void;
+  onActivateTeacher?: (subject: TeacherSubjectId, password: string) => Promise<void>;
   onSaveProfile: (username: string, avatar: AvatarConfig) => Promise<void>;
 }
 
@@ -34,16 +46,34 @@ export function ProfileView({
   profile,
   email,
   isAdmin,
+  isCloudAdmin = isAdmin,
+  isTeacher = false,
+  teacherSubject: activeTeacherSubject = null,
+  linkedGoogleEmail = null,
   isEarlyAccess = false,
+  isTeacherSession = false,
   onRequestLogin,
+  onLinkGoogle,
+  onActivateTeacher,
   onSaveProfile,
 }: ProfileViewProps) {
-  const resolveInitialMode = (): AvatarConfig['avatarMode'] =>
-    isAdmin &&
-    profile.avatarMode === 'portrait' &&
-    profile.avatarPortraitId === ADMIN_PORTRAIT_ID
-      ? 'portrait'
-      : 'custom';
+  const canUseAnatomiePortrait =
+    activeTeacherSubject === 'anatomie' ||
+    profile.avatarPortraitId === ANATOMIE_PORTRAIT_ID;
+
+  const resolveInitialMode = (): AvatarConfig['avatarMode'] => {
+    if (
+      isCloudAdmin &&
+      profile.avatarMode === 'portrait' &&
+      profile.avatarPortraitId === ADMIN_PORTRAIT_ID
+    ) {
+      return 'portrait';
+    }
+    if (profile.avatarPortraitId === ANATOMIE_PORTRAIT_ID) {
+      return isCloudAdmin ? 'portrait' : 'custom';
+    }
+    return 'custom';
+  };
 
   const [username, setUsername] = useState(profile.username);
   const [draftAvatar, setDraftAvatar] = useState<AvatarConfig>(() => ({
@@ -56,25 +86,71 @@ export function ProfileView({
   }));
   const [activeTab, setActiveTab] = useState<EditorTab>('outfit');
   const [saving, setSaving] = useState(false);
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [teacherSubject, setTeacherSubject] = useState<TeacherSubjectId>('anatomie');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [activatingTeacher, setActivatingTeacher] = useState(false);
+  const [teacherActivateMsg, setTeacherActivateMsg] = useState<string | null>(null);
+  const [teacherActivateError, setTeacherActivateError] = useState<string | null>(null);
 
   useEffect(() => {
     setUsername(profile.username);
+    const nextMode: AvatarConfig['avatarMode'] =
+      isCloudAdmin &&
+      profile.avatarMode === 'portrait' &&
+      profile.avatarPortraitId === ADMIN_PORTRAIT_ID
+        ? 'portrait'
+        : profile.avatarPortraitId === ANATOMIE_PORTRAIT_ID && isCloudAdmin
+        ? 'portrait'
+        : 'custom';
     setDraftAvatar({
-      avatarMode:
-        isAdmin &&
-        profile.avatarMode === 'portrait' &&
-        profile.avatarPortraitId === ADMIN_PORTRAIT_ID
-          ? 'portrait'
-          : 'custom',
+      avatarMode: nextMode,
       avatarOutfit: profile.avatarOutfit,
       avatarHair: profile.avatarHair,
       avatarEyes: profile.avatarEyes,
       avatarMouth: profile.avatarMouth,
       avatarPortraitId: profile.avatarPortraitId,
     });
-  }, [profile, isAdmin]);
+  }, [profile, isCloudAdmin]);
+
+  const handleLinkGoogleClick = async () => {
+    if (!onLinkGoogle || linkingGoogle) return;
+    setErrorMsg(null);
+    setSaveSuccess(false);
+    setLinkingGoogle(true);
+    try {
+      await onLinkGoogle();
+    } catch (err) {
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setLinkingGoogle(false);
+    }
+  };
+
+  const handleActivateTeacherSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onActivateTeacher || activatingTeacher) return;
+    setTeacherActivateError(null);
+    setTeacherActivateMsg(null);
+    if (!teacherPassword.trim()) {
+      setTeacherActivateError('Bitte gib das Lehrer-Passwort (Nachname) ein.');
+      return;
+    }
+    setActivatingTeacher(true);
+    try {
+      await onActivateTeacher(teacherSubject, teacherPassword);
+      setTeacherPassword('');
+      setTeacherActivateMsg('Lehrer-Zugang erfolgreich für dein Konto aktiviert!');
+    } catch (err) {
+      setTeacherActivateError(
+        err instanceof Error ? err.message : 'Lehrer-Zugang konnte nicht aktiviert werden.'
+      );
+    } finally {
+      setActivatingTeacher(false);
+    }
+  };
 
   const handleSave = async () => {
     setErrorMsg(null);
@@ -86,15 +162,25 @@ export function ProfileView({
     }
 
     const useAdminPortrait =
-      isAdmin &&
+      isCloudAdmin &&
       draftAvatar.avatarMode === 'portrait' &&
       draftAvatar.avatarPortraitId === ADMIN_PORTRAIT_ID;
+    const useAnatomiePortrait =
+      !useAdminPortrait &&
+      canUseAnatomiePortrait &&
+      draftAvatar.avatarPortraitId === ANATOMIE_PORTRAIT_ID;
 
     const finalAvatar: AvatarConfig = useAdminPortrait
       ? {
           ...draftAvatar,
           avatarMode: 'portrait',
           avatarPortraitId: ADMIN_PORTRAIT_ID,
+        }
+      : useAnatomiePortrait
+      ? {
+          ...draftAvatar,
+          avatarMode: isCloudAdmin ? 'portrait' : 'custom',
+          avatarPortraitId: ANATOMIE_PORTRAIT_ID,
         }
       : {
           ...draftAvatar,
@@ -104,7 +190,7 @@ export function ProfileView({
 
     setSaving(true);
     try {
-      if (isAdmin && profile.uid) {
+      if (isCloudAdmin && profile.uid) {
         try {
           const prefKey = `3bt1_admin_avatar_manual_custom_${profile.uid}`;
           if (finalAvatar.avatarMode === 'custom') {
@@ -115,6 +201,12 @@ export function ProfileView({
         } catch {
           // ignore localStorage errors
         }
+      }
+      if (canUseAnatomiePortrait && profile.uid) {
+        setManualAnatomieCustomAvatarPreference(
+          profile.uid,
+          finalAvatar.avatarPortraitId !== ANATOMIE_PORTRAIT_ID
+        );
       }
       await onSaveProfile(username.trim(), finalAvatar);
       setSaveSuccess(true);
@@ -150,13 +242,16 @@ export function ProfileView({
 
     return items.map((part) => {
       const selected =
-        draftAvatar.avatarMode === 'custom' && currentValue === part.id;
+        draftAvatar.avatarMode === 'custom' &&
+        draftAvatar.avatarPortraitId !== ANATOMIE_PORTRAIT_ID &&
+        currentValue === part.id;
 
       const handleSelect = () => {
         setSaveSuccess(false);
         setDraftAvatar((prev) => ({
           ...prev,
           avatarMode: 'custom',
+          avatarPortraitId: 'portrait_smile',
           ...(category === 'outfit' ? { avatarOutfit: part.id } : {}),
           ...(category === 'hair' ? { avatarHair: part.id } : {}),
           ...(category === 'eyes' ? { avatarEyes: part.id } : {}),
@@ -217,7 +312,11 @@ export function ProfileView({
             </div>
           )}
           <div className="text-xs text-slate-500 break-all">
-            {isAdmin ? 'Admin-Account · ' : ''}
+            {isTeacher || isTeacherSession
+              ? 'Lehrer-Zugang · '
+              : isCloudAdmin
+              ? 'Admin-Account · '
+              : ''}
             {email}
           </div>
         </div>
@@ -235,6 +334,14 @@ export function ProfileView({
           {errorMsg && (
             <div className="mb-5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold">
               {errorMsg}
+            </div>
+          )}
+
+          {isTeacher && linkedGoogleEmail && (
+            <div className="mb-5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs sm:text-sm">
+              <strong>Google-Konto verbunden ({linkedGoogleEmail}):</strong> Dein
+              gespeicherter Avatar und deine Aktivität sind für den Admin im Bereich{' '}
+              <strong>Accounts &amp; Log</strong> sichtbar.
             </div>
           )}
 
@@ -264,7 +371,7 @@ export function ProfileView({
               Charakter personalisieren
             </span>
 
-            {isAdmin && (
+            {isCloudAdmin && (
               <div className="mb-5 p-3.5 rounded-2xl border border-[#d8e6df] bg-[#f4f7f6]/70">
                 <div className="text-xs font-bold text-[#0b2545] mb-2.5">
                   Admin-Spezial-Avatar oder Baukasten wählen
@@ -341,11 +448,94 @@ export function ProfileView({
               </div>
             )}
 
-            {isAdmin &&
-            draftAvatar.avatarMode === 'portrait' &&
-            draftAvatar.avatarPortraitId === ADMIN_PORTRAIT_ID ? (
+            {!isCloudAdmin && canUseAnatomiePortrait && (
+              <div className="mb-5 p-3.5 rounded-2xl border border-[#d8e6df] bg-[#f4f7f6]/70">
+                <div className="text-xs font-bold text-[#0b2545] mb-2.5">
+                  Anatomie Charakter-Avatar oder Baukasten wählen
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    id="anatomie-portrait-mode-btn"
+                    onClick={() => {
+                      setSaveSuccess(false);
+                      setDraftAvatar((prev) => ({
+                        ...prev,
+                        avatarMode: 'custom',
+                        avatarPortraitId: ANATOMIE_PORTRAIT_ID,
+                      }));
+                    }}
+                    className={`flex items-center gap-3 p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                      draftAvatar.avatarPortraitId === ANATOMIE_PORTRAIT_ID
+                        ? 'border-[#16a34a] bg-emerald-50/80 ring-2 ring-[#16a34a]/20'
+                        : 'border-[#d8e6df] bg-white hover:border-[#0d9488]'
+                    }`}
+                  >
+                    <img
+                      src={ANATOMIE_PORTRAIT_IMAGE}
+                      alt="Anatomie Charakter-Avatar"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-xl object-cover object-top border border-slate-200 shrink-0 bg-white"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold text-[#0b2545]">
+                        Anatomie Charakter-Avatar
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Exklusives Anatomie-Charakterbild
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="anatomie-custom-builder-btn"
+                    onClick={() => {
+                      setSaveSuccess(false);
+                      setDraftAvatar((prev) => ({
+                        ...prev,
+                        avatarMode: 'custom',
+                        avatarPortraitId: 'portrait_smile',
+                      }));
+                    }}
+                    className={`flex items-center gap-3 p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                      draftAvatar.avatarPortraitId !== ANATOMIE_PORTRAIT_ID
+                        ? 'border-[#16a34a] bg-emerald-50/80 ring-2 ring-[#16a34a]/20'
+                        : 'border-[#d8e6df] bg-white hover:border-[#0d9488]'
+                    }`}
+                  >
+                    <AvatarCanvas
+                      avatar={{
+                        ...draftAvatar,
+                        avatarMode: 'custom',
+                        avatarPortraitId: 'portrait_smile',
+                      }}
+                      square
+                      className="w-12 h-12 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold text-[#0b2545]">
+                        Baukasten-Charakter
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Outfit, Haare, Augen &amp; Mund
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(isCloudAdmin &&
+              draftAvatar.avatarMode === 'portrait' &&
+              draftAvatar.avatarPortraitId === ADMIN_PORTRAIT_ID) ? (
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs sm:text-sm text-emerald-950">
                 Dein exklusiver <strong>Admin Custom-Avatar</strong> ist aktiv und wird für alle im Klassen-Chat sowie in deinem Profil angezeigt. Klicke oben auf „Baukasten-Charakter“, falls du ihn manuell anpassen möchtest.
+              </div>
+            ) : canUseAnatomiePortrait &&
+              draftAvatar.avatarPortraitId === ANATOMIE_PORTRAIT_ID ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs sm:text-sm text-emerald-950">
+                Dein exklusiver <strong>Anatomie Charakter-Avatar</strong> ist aktiv und wird in deinem Profil, im Klassen-Chat sowie in der Admin-Übersicht angezeigt. Klicke oben auf „Baukasten-Charakter“, falls du ihn manuell anpassen möchtest.
               </div>
             ) : (
               <>
@@ -397,6 +587,24 @@ export function ProfileView({
                 </button>
               )}
             </div>
+          ) : isTeacherSession ? (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm text-emerald-950">
+                Du bist über den <strong>Lehrer-Zugang</strong> ({email}) angemeldet. Verbinde jetzt dein Google-Konto, damit der Admin deinen individuellen Avatar und deine Aktivität sieht.
+              </p>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {onLinkGoogle && (
+                  <button
+                    type="button"
+                    disabled={linkingGoogle}
+                    onClick={() => void handleLinkGoogleClick()}
+                    className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl bg-[#0b2545] hover:bg-[#133868] text-white text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {linkingGoogle ? 'Verbinde...' : 'Mit Google verbinden'}
+                  </button>
+                )}
+              </div>
+            </div>
           ) : (
             <button
               type="button"
@@ -407,6 +615,60 @@ export function ProfileView({
             >
               {saving ? 'Speichern...' : 'Profil & Charakter speichern'}
             </button>
+          )}
+
+          {!isEarlyAccess && !isTeacherSession && !isTeacher && !isCloudAdmin && onActivateTeacher && (
+            <form
+              onSubmit={(e) => void handleActivateTeacherSubmit(e)}
+              className="mt-6 pt-5 border-t border-slate-200 space-y-3"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0b2545]">
+                <GraduationCap className="w-4 h-4 text-[#0d9488]" />
+                <span>Du bist Lehrkraft? Lehrer-Zugang für dieses Konto aktivieren</span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Verknüpft dein bereits angemeldetes Konto ({email}) direkt mit dem Lehrer-Upload – Avatar &amp; Aktivität bleiben sofort für den Admin sichtbar.
+              </p>
+              {teacherActivateError && (
+                <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                  {teacherActivateError}
+                </div>
+              )}
+              {teacherActivateMsg && (
+                <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                  {teacherActivateMsg}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <select
+                  value={teacherSubject}
+                  onChange={(e) => setTeacherSubject(e.target.value as TeacherSubjectId)}
+                  aria-label="Unterrichtsfach für Lehrer-Zugang"
+                  className="px-3 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-[#0b2545] bg-white focus:outline-none focus:border-[#0d9488]"
+                >
+                  {TEACHER_SUBJECT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="password"
+                  value={teacherPassword}
+                  onChange={(e) => setTeacherPassword(e.target.value)}
+                  placeholder="Lehrer-Passwort (Nachname)"
+                  aria-label="Lehrer-Passwort (Nachname)"
+                  className="px-3 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm bg-white focus:outline-none focus:border-[#0d9488]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={activatingTeacher}
+                className="inline-flex items-center justify-center min-h-[42px] px-4 rounded-xl bg-[#0b2545] hover:bg-[#133868] text-white text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {activatingTeacher ? 'Aktiviere...' : 'Lehrer-Zugang jetzt aktivieren'}
+              </button>
+            </form>
           )}
         </div>
       </div>

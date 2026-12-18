@@ -1,6 +1,15 @@
-import type { GlowStyleId, SubjectId } from '../types';
+import type { GlowStyleId, SubjectId, TeacherSubjectId } from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'cyber.reli29@gmail.com';
+
+export const TEACHER_SUBJECT_OPTIONS: { id: TeacherSubjectId; label: string; hint: string }[] = [
+  { id: 'anatomie', label: 'Anatomie', hint: 'Anatomie' },
+  { id: 'chemie', label: 'Chemie', hint: 'Organische & Analytische Chemie' },
+  { id: 'biologie', label: 'Biologie', hint: 'Biologie' },
+  { id: 'mathematik', label: 'Mathematik', hint: 'Mathematik' },
+  { id: 'physik', label: 'Physik', hint: 'Physik' },
+  { id: 'englisch', label: 'Englisch', hint: 'Englisch' },
+];
 
 export interface SubjectMeta {
   id: SubjectId;

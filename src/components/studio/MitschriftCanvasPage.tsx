@@ -1,22 +1,48 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Move,
+  PenTool,
+  RotateCw,
+  Trash2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import type {
+  MitschriftImageLayer,
   MitschriftPage,
   MitschriftTemplate,
+  StrokeToolId,
   WorksheetEraserMode,
   WorksheetStroke,
   WorksheetStrokeShape,
   WorksheetTextBox,
 } from '../../types';
 import {
+  parseDraggedAsset,
+  type MitschriftDraggedAsset,
+} from '../../utils/assetDragDrop';
+import { compressImageUrlToDataUrl, rotateImageDataUrl90 } from '../../utils/imageCompress';
+import {
+  moveImageLayer,
+  reorderImageLayer,
+  resizeImageLayer,
+  scaleImageLayerAroundCenter,
+  type ImageResizeHandle,
+} from '../../utils/imageLayerTransform';
+import {
   drawEraserCursorOverlay,
   drawPenNibOverlay,
   drawSmoothStroke,
+  isHighlighterStrokeTool,
 } from '../../utils/inkCanvasRenderer';
 import {
   smoothIncomingPoint,
   snapShapeEndPoint,
 } from '../../utils/inkGeometry';
+import { BLUEPRINT_LIMITS } from '../../utils/validation';
 import {
   applyEraserToStrokes,
   classifyWorksheetPointer,
@@ -25,8 +51,8 @@ import {
 } from '../../utils/worksheetEngine';
 
 export type MitschriftActiveTool =
-  | 'pen'
-  | 'highlighter'
+  | StrokeToolId
+  | 'select'
   | 'line'
   | 'arrow'
   | 'rect'
@@ -34,6 +60,19 @@ export type MitschriftActiveTool =
   | 'eraser'
   | 'text'
   | 'pan';
+
+export function isInkStrokeTool(tool: MitschriftActiveTool): tool is StrokeToolId {
+  return (
+    tool === 'pen' ||
+    tool === 'fineliner' ||
+    tool === 'fountain' ||
+    tool === 'pencil' ||
+    tool === 'brush' ||
+    tool === 'dashed' ||
+    tool === 'highlighter' ||
+    tool === 'neon'
+  );
+}
 
 export interface MitschriftStylusSession {
   activePenPointerId: number | null;
@@ -83,11 +122,28 @@ function getPaperPatternStyle(template: MitschriftTemplate): React.CSSProperties
   return { backgroundColor: '#ffffff' };
 }
 
+const RESIZE_HANDLES: {
+  id: ImageResizeHandle;
+  style: React.CSSProperties;
+  cursorClass: string;
+  label: string;
+}[] = [
+  { id: 'nw', style: { left: 0, top: 0, transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-nwse-resize', label: 'Oben links skalieren' },
+  { id: 'n', style: { left: '50%', top: 0, transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-ns-resize', label: 'Oben skalieren' },
+  { id: 'ne', style: { left: '100%', top: 0, transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-nesw-resize', label: 'Oben rechts skalieren' },
+  { id: 'e', style: { left: '100%', top: '50%', transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-ew-resize', label: 'Rechts skalieren' },
+  { id: 'se', style: { left: '100%', top: '100%', transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-nwse-resize', label: 'Unten rechts skalieren' },
+  { id: 's', style: { left: '50%', top: '100%', transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-ns-resize', label: 'Unten skalieren' },
+  { id: 'sw', style: { left: 0, top: '100%', transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-nesw-resize', label: 'Unten links skalieren' },
+  { id: 'w', style: { left: 0, top: '50%', transform: 'translate(-50%, -50%)' }, cursorClass: 'cursor-ew-resize', label: 'Links skalieren' },
+];
+
 interface MitschriftCanvasPageProps {
   page: MitschriftPage;
   totalPages: number;
   readOnly?: boolean;
   activeTool: MitschriftActiveTool;
+  lastInkTool?: StrokeToolId;
   eraserMode: WorksheetEraserMode;
   eraserRadius: number;
   penColor: string;
@@ -95,8 +151,18 @@ interface MitschriftCanvasPageProps {
   penWidthRatio: number;
   stylusOnlyMode: boolean;
   zoomPercent: number;
+  selectedImageId: string | null;
   stylusSessionRef: React.MutableRefObject<MitschriftStylusSession>;
   onPageInteract: (pageNumber: number) => void;
+  onSelectImage: (imageId: string | null) => void;
+  onActivateSelectTool?: () => void;
+  onReturnToPen?: () => void;
+  onDropAssetOnPage?: (
+    pageNumber: number,
+    asset: MitschriftDraggedAsset,
+    normX: number,
+    normY: number
+  ) => void;
   onChangePage: (pageNumber: number, updater: (prev: MitschriftPage) => MitschriftPage) => void;
   onDeletePage?: (pageNumber: number) => void;
   registerPageRef?: (pageNumber: number, el: HTMLDivElement | null) => void;
@@ -108,6 +174,7 @@ export function MitschriftCanvasPage({
   totalPages,
   readOnly = false,
   activeTool,
+  lastInkTool = 'pen',
   eraserMode,
   eraserRadius,
   penColor,
@@ -115,8 +182,13 @@ export function MitschriftCanvasPage({
   penWidthRatio,
   stylusOnlyMode,
   zoomPercent,
+  selectedImageId,
   stylusSessionRef,
   onPageInteract,
+  onSelectImage,
+  onActivateSelectTool,
+  onReturnToPen,
+  onDropAssetOnPage,
   onChangePage,
   onDeletePage,
   registerPageRef,
@@ -124,6 +196,12 @@ export function MitschriftCanvasPage({
 }: MitschriftCanvasPageProps) {
   const [editingBoxId, setEditingBoxId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [rotatingImageId, setRotatingImageId] = useState<string | null>(null);
+  const [draftImageRect, setDraftImageRect] = useState<{
+    id: string;
+    box: MitschriftImageLayer;
+  } | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -142,10 +220,24 @@ export function MitschriftCanvasPage({
   const cssSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const imgDragRef = useRef<{
+    pointerId: number;
+    imageId: string;
+    mode: 'move' | ImageResizeHandle;
+    startClientX: number;
+    startClientY: number;
+    originImg: MitschriftImageLayer;
+    stageWidth: number;
+    stageHeight: number;
+    latestBox: MitschriftImageLayer;
+  } | null>(null);
+
   const pageAspect = page.aspectRatio || 1.414;
 
   const activeToolRef = useRef(activeTool);
   activeToolRef.current = activeTool;
+  const lastInkToolRef = useRef(lastInkTool);
+  lastInkToolRef.current = lastInkTool;
   const eraserModeRef = useRef(eraserMode);
   eraserModeRef.current = eraserMode;
   const eraserRadiusRef = useRef(eraserRadius);
@@ -189,16 +281,17 @@ export function MitschriftCanvasPage({
           cssH,
           eraserModeRef.current
         );
-      } else if (tool === 'pen' || tool === 'highlighter') {
+      } else if (isInkStrokeTool(tool)) {
+        const isHl = isHighlighterStrokeTool(tool);
         drawPenNibOverlay(
           ctx,
           hover.x,
           hover.y,
-          tool === 'highlighter' ? 0.022 : penWidthRatioRef.current,
-          tool === 'highlighter' ? highlighterColorRef.current : penColorRef.current,
+          isHl ? 0.022 : penWidthRatioRef.current,
+          isHl ? highlighterColorRef.current : penColorRef.current,
           cssW,
           cssH,
-          tool === 'highlighter'
+          tool
         );
       }
     }
@@ -291,6 +384,7 @@ export function MitschriftCanvasPage({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onNativeTouch = (e: TouchEvent) => {
+      if (activeToolRef.current === 'select') return;
       const hasStylus = Array.from(e.touches).some(
         (t) => (t as Touch & { touchType?: string }).touchType === 'stylus'
       );
@@ -385,6 +479,12 @@ export function MitschriftCanvasPage({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (readOnly) return;
+    if (activeTool === 'select') {
+      onPageInteract(page.pageNumber);
+      onSelectImage(null);
+      return;
+    }
+
     const now = performance.now();
     const session = stylusSessionRef.current;
     if (e.pointerType === 'pen') {
@@ -397,7 +497,7 @@ export function MitschriftCanvasPage({
       touchType,
       stylusOnlyMode,
       isPenActiveOrRecent: isMitschriftPenSessionActive(session, now),
-      activeTool,
+      activeTool: activeTool === 'pan' ? 'pan' : 'pen',
     });
 
     if (role === 'ignore') {
@@ -409,6 +509,9 @@ export function MitschriftCanvasPage({
     }
 
     onPageInteract(page.pageNumber);
+    if (selectedImageId) {
+      onSelectImage(null);
+    }
 
     if (activeTool === 'text') {
       const canvas = canvasRef.current;
@@ -505,11 +608,18 @@ export function MitschriftCanvasPage({
         ? activeTool
         : 'freehand';
 
+    const resolvedStrokeTool: StrokeToolId = isInkStrokeTool(activeTool)
+      ? activeTool
+      : isHighlighterStrokeTool(lastInkToolRef.current)
+      ? 'pen'
+      : lastInkToolRef.current;
+    const isHl = isHighlighterStrokeTool(resolvedStrokeTool);
+
     const newStroke: WorksheetStroke = {
       id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      tool: activeTool === 'highlighter' ? 'highlighter' : 'pen',
-      color: activeTool === 'highlighter' ? highlighterColor : penColor,
-      widthRatio: activeTool === 'highlighter' ? 0.022 : penWidthRatio,
+      tool: resolvedStrokeTool,
+      color: isHl ? highlighterColor : penColor,
+      widthRatio: isHl ? 0.022 : penWidthRatio,
       points: [pt],
       shape,
     };
@@ -684,6 +794,214 @@ export function MitschriftCanvasPage({
     }
   };
 
+  // Interactive Photo Move & 8-Handle Resize Handlers
+  const beginImageDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    img: MitschriftImageLayer,
+    mode: 'move' | ImageResizeHandle
+  ) => {
+    if (readOnly) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onPageInteract(page.pageNumber);
+    onSelectImage(img.id);
+    if (activeTool !== 'select') {
+      onActivateSelectTool?.();
+    }
+
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+
+    imgDragRef.current = {
+      pointerId: e.pointerId,
+      imageId: img.id,
+      mode,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originImg: img,
+      stageWidth: Math.max(1, rect.width),
+      stageHeight: Math.max(1, rect.height),
+      latestBox: img,
+    };
+    setDraftImageRect({ id: img.id, box: img });
+  };
+
+  const updateImageDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = imgDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const dx = (e.clientX - drag.startClientX) / drag.stageWidth;
+    const dy = (e.clientY - drag.startClientY) / drag.stageHeight;
+
+    const nextBox =
+      drag.mode === 'move'
+        ? moveImageLayer(drag.originImg, dx, dy)
+        : resizeImageLayer(
+            drag.originImg,
+            drag.mode,
+            dx,
+            dy,
+            0.06,
+            e.shiftKey ? drag.originImg.w / Math.max(0.01, drag.originImg.h) : undefined
+          );
+    drag.latestBox = nextBox;
+    setDraftImageRect({ id: drag.imageId, box: nextBox });
+  };
+
+  const endImageDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = imgDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    imgDragRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+
+    const finalBox = drag.latestBox;
+    setDraftImageRect(null);
+
+    if (
+      finalBox.x !== drag.originImg.x ||
+      finalBox.y !== drag.originImg.y ||
+      finalBox.w !== drag.originImg.w ||
+      finalBox.h !== drag.originImg.h
+    ) {
+      onChangePage(page.pageNumber, (prev) => ({
+        ...prev,
+        images: prev.images.map((item) => (item.id === drag.imageId ? finalBox : item)),
+      }));
+    }
+  };
+
+  const handleScaleSelectedImage = (img: MitschriftImageLayer, factor: number) => {
+    const scaled = scaleImageLayerAroundCenter(img, factor, 0.08, 0.96);
+    onChangePage(page.pageNumber, (prev) => ({
+      ...prev,
+      images: prev.images.map((item) => (item.id === img.id ? scaled : item)),
+    }));
+  };
+
+  const handleRotateSelectedImage90 = async (img: MitschriftImageLayer) => {
+    if (rotatingImageId) return;
+    setRotatingImageId(img.id);
+    try {
+      const rotatedDataUrl = await rotateImageDataUrl90(
+        img.dataUrl,
+        BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS
+      );
+      const cx = img.x + img.w / 2;
+      const cy = img.y + img.h / 2;
+      const nextW = Math.min(0.92, Math.max(0.08, (img.h / pageAspect)));
+      const nextH = Math.min(0.92, Math.max(0.08, img.w * pageAspect));
+      const nextX = Math.max(0, Math.min(1 - nextW, cx - nextW / 2));
+      const nextY = Math.max(0, Math.min(1 - nextH, cy - nextH / 2));
+
+      onChangePage(page.pageNumber, (prev) => ({
+        ...prev,
+        images: prev.images.map((item) =>
+          item.id === img.id
+            ? {
+                ...item,
+                dataUrl: rotatedDataUrl,
+                x: Number(nextX.toFixed(4)),
+                y: Number(nextY.toFixed(4)),
+                w: Number(nextW.toFixed(4)),
+                h: Number(nextH.toFixed(4)),
+              }
+            : item
+        ),
+      }));
+    } catch {
+      // Keep original if canvas rotation fails
+    } finally {
+      setRotatingImageId(null);
+    }
+  };
+
+  const handleStageDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (readOnly) return;
+    if (
+      e.dataTransfer.types.includes('application/x-3bt1-asset') ||
+      e.dataTransfer.types.includes('text/uri-list') ||
+      e.dataTransfer.types.includes('Files')
+    ) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!isDragOver) setIsDragOver(true);
+    }
+  };
+
+  const handleStageDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleStageDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    setIsDragOver(false);
+    if (readOnly) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const normX = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const normY = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / Math.max(1, rect.height)));
+
+    const asset = parseDraggedAsset(e.dataTransfer);
+    if (asset && onDropAssetOnPage) {
+      e.preventDefault();
+      e.stopPropagation();
+      onPageInteract(page.pageNumber);
+      onDropAssetOnPage(page.pageNumber, asset, normX, normY);
+      return;
+    }
+
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      e.preventDefault();
+      e.stopPropagation();
+      onPageInteract(page.pageNumber);
+      const reader = new FileReader();
+      reader.onload = async (ev) => {
+        try {
+          const url = String(ev.target?.result || '');
+          const { dataUrl, aspectRatio } = await compressImageUrlToDataUrl(
+            url,
+            BLUEPRINT_LIMITS.NOTE_IMAGE_MAX_CHARS
+          );
+          if (onDropAssetOnPage) {
+            onDropAssetOnPage(
+              page.pageNumber,
+              {
+                kind: 'image',
+                title: file.name,
+                imageUrl: dataUrl,
+                unitTitle: String(aspectRatio),
+              },
+              normX,
+              normY
+            );
+          }
+        } catch {
+          // Ignore invalid dropped file
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   const hasContent =
     page.strokes.length > 0 || page.textBoxes.length > 0 || page.images.length > 0;
 
@@ -715,6 +1033,7 @@ export function MitschriftCanvasPage({
                     images: [],
                   }));
                   setEditingBoxId(null);
+                  onSelectImage(null);
                 }}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
               >
@@ -739,12 +1058,19 @@ export function MitschriftCanvasPage({
       <div
         ref={stageRef}
         data-testid={`mitschrift-stage-p${page.pageNumber}`}
+        onDragOver={handleStageDragOver}
+        onDragLeave={handleStageDragLeave}
+        onDrop={(e) => void handleStageDrop(e)}
         style={{
           aspectRatio: String(page.aspectRatio || 1.414),
           containerType: 'inline-size',
           ...(page.backgroundDataUrl ? { backgroundColor: '#ffffff' } : getPaperPatternStyle(page.template)),
         }}
-        className="relative w-full mx-auto rounded-xl shadow-md border border-slate-200 overflow-hidden select-none"
+        className={`relative w-full mx-auto rounded-xl shadow-md border overflow-hidden select-none transition-all ${
+          isDragOver
+            ? 'border-2 border-dashed border-[#0d9488] ring-4 ring-[#0d9488]/20'
+            : 'border-slate-200'
+        }`}
       >
         {page.backgroundDataUrl && (
           <img
@@ -755,26 +1081,31 @@ export function MitschriftCanvasPage({
           />
         )}
 
-        {/* Placed User Photos on Page */}
-        {page.images.map((img) => (
-          <div
-            key={img.id}
-            style={{
-              left: `${img.x * 100}%`,
-              top: `${img.y * 100}%`,
-              width: `${img.w * 100}%`,
-              height: `${img.h * 100}%`,
-            }}
-            className="absolute z-[5] rounded-lg overflow-hidden border border-slate-200/80 shadow-xs pointer-events-none"
-          >
-            <img
-              src={img.dataUrl}
-              alt="Eingefügtes Bild"
-              draggable={false}
-              className="w-full h-full object-contain bg-white/80"
-            />
-          </div>
-        ))}
+        {/* Placed User Photos / Dragged Slides on Page (Visual Layer at z-[5]) */}
+        {page.images.map((rawImg) => {
+          const img =
+            draftImageRect && draftImageRect.id === rawImg.id ? draftImageRect.box : rawImg;
+          return (
+            <div
+              key={img.id}
+              data-testid={`placed-image-${img.id}`}
+              style={{
+                left: `${img.x * 100}%`,
+                top: `${img.y * 100}%`,
+                width: `${img.w * 100}%`,
+                height: `${img.h * 100}%`,
+              }}
+              className="absolute z-[5] rounded-lg overflow-hidden border border-slate-200/80 shadow-xs pointer-events-none"
+            >
+              <img
+                src={img.dataUrl}
+                alt="Eingefügtes Bild"
+                draggable={false}
+                className="w-full h-full object-contain bg-white"
+              />
+            </div>
+          );
+        })}
 
         {/* High-DPI Drawing Canvas */}
         <canvas
@@ -798,40 +1129,214 @@ export function MitschriftCanvasPage({
           className={`absolute inset-0 w-full h-full z-10 ${
             readOnly
               ? 'pointer-events-none'
+              : activeTool === 'select'
+              ? 'cursor-default'
               : activeTool === 'pan'
               ? 'cursor-grab active:cursor-grabbing'
               : activeTool === 'text'
               ? 'cursor-text'
-              : activeTool === 'eraser' || activeTool === 'pen' || activeTool === 'highlighter'
+              : activeTool === 'eraser' || isInkStrokeTool(activeTool)
               ? 'cursor-none'
               : 'cursor-crosshair'
           }`}
         />
 
-        {/* Delete controls for placed images sit above canvas when editable */}
+        {/* Dropzone Overlay Hint when Dragging Slide/Photo Over Page */}
+        {isDragOver && (
+          <div className="pointer-events-none absolute inset-0 z-30 bg-[#0d9488]/10 flex items-center justify-center">
+            <div className="px-4 py-2 rounded-xl bg-[#0b2545] text-white text-xs sm:text-sm font-bold shadow-lg">
+              Hier auf Seite {page.pageNumber} loslassen zum Einfügen
+            </div>
+          </div>
+        )}
+
+        {/* Interactive Image Transform Handles & Quick-Edit Badges (z-20) */}
         {!readOnly &&
-          page.images.map((img) => (
-            <button
-              key={`del-${img.id}`}
-              type="button"
-              onClick={() =>
-                onChangePage(page.pageNumber, (prev) => ({
-                  ...prev,
-                  images: prev.images.filter((item) => item.id !== img.id),
-                }))
-              }
-              title="Bild entfernen"
-              aria-label="Eingefügtes Bild entfernen"
-              style={{
-                left: `${Math.min(96, (img.x + img.w) * 100)}%`,
-                top: `${Math.max(1, img.y * 100)}%`,
-                transform: 'translate(-100%, 4px)',
-              }}
-              className="absolute z-20 w-6 h-6 rounded-full bg-white/95 border border-slate-300 text-red-600 hover:bg-red-50 shadow-sm flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          ))}
+          page.images.map((rawImg, imgIdx) => {
+            const img =
+              draftImageRect && draftImageRect.id === rawImg.id ? draftImageRect.box : rawImg;
+            const isSelected = selectedImageId === img.id;
+            const isEditableSurface = activeTool === 'select' || isSelected;
+            const showToolbarBelow = img.y < 0.14;
+
+            return (
+              <React.Fragment key={`ctrl-${img.id}`}>
+                {/* Interactive move & selection frame when in select mode or currently selected */}
+                {isEditableSurface ? (
+                  <div
+                    data-testid={`image-transform-box-${img.id}`}
+                    onPointerDown={(e) => beginImageDrag(e, rawImg, 'move')}
+                    onPointerMove={updateImageDrag}
+                    onPointerUp={endImageDrag}
+                    onPointerCancel={endImageDrag}
+                    style={{
+                      left: `${img.x * 100}%`,
+                      top: `${img.y * 100}%`,
+                      width: `${img.w * 100}%`,
+                      height: `${img.h * 100}%`,
+                      touchAction: 'none',
+                    }}
+                    className={`absolute z-20 cursor-move ${
+                      isSelected
+                        ? 'border-2 border-[#0d9488] bg-[#0d9488]/5 ring-2 ring-[#0d9488]/20'
+                        : 'border border-dashed border-slate-400/80 hover:border-[#0d9488]'
+                    }`}
+                  >
+                    {/* 8 Corner + Edge Resize Handles */}
+                    {isSelected &&
+                      RESIZE_HANDLES.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          data-testid={`resize-handle-${h.id}`}
+                          aria-label={h.label}
+                          title={`${h.label} (Shift = Seitenverhältnis)`}
+                          onPointerDown={(e) => beginImageDrag(e, rawImg, h.id)}
+                          onPointerMove={updateImageDrag}
+                          onPointerUp={endImageDrag}
+                          onPointerCancel={endImageDrag}
+                          style={{ ...h.style, touchAction: 'none' }}
+                          className={`absolute w-3.5 h-3.5 rounded-xs bg-white border-2 border-[#0d9488] shadow-sm ${h.cursorClass}`}
+                        />
+                      ))}
+
+                    {/* Floating Transform Mini-Toolbar */}
+                    {isSelected && (
+                      <div
+                        data-testid="image-transform-toolbar"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        style={{
+                          left: '50%',
+                          ...(showToolbarBelow
+                            ? { top: 'calc(100% + 8px)' }
+                            : { bottom: 'calc(100% + 8px)' }),
+                          transform: 'translateX(-50%)',
+                        }}
+                        className="absolute z-30 flex items-center gap-1 px-1.5 py-1 rounded-xl bg-[#0b2545] text-white shadow-xl border border-white/15 whitespace-nowrap"
+                      >
+                        <button
+                          type="button"
+                          aria-label="Bild vergrößern"
+                          title="Vergrößern"
+                          onClick={() => handleScaleSelectedImage(rawImg, 1.18)}
+                          className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Bild verkleinern"
+                          title="Verkleinern"
+                          onClick={() => handleScaleSelectedImage(rawImg, 0.85)}
+                          className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                        >
+                          <ZoomOut className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Bild um 90 Grad drehen"
+                          title="90° drehen"
+                          disabled={rotatingImageId === img.id}
+                          onClick={() => void handleRotateSelectedImage90(rawImg)}
+                          className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                        </button>
+
+                        {page.images.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label="Nach vorne"
+                              title="Nach vorne"
+                              disabled={imgIdx === page.images.length - 1}
+                              onClick={() =>
+                                onChangePage(page.pageNumber, (prev) => ({
+                                  ...prev,
+                                  images: reorderImageLayer(prev.images, img.id, 'front'),
+                                }))
+                              }
+                              className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                            >
+                              <ArrowUpToLine className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Nach hinten"
+                              title="Nach hinten"
+                              disabled={imgIdx === 0}
+                              onClick={() =>
+                                onChangePage(page.pageNumber, (prev) => ({
+                                  ...prev,
+                                  images: reorderImageLayer(prev.images, img.id, 'back'),
+                                }))
+                              }
+                              className="w-7 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                            >
+                              <ArrowDownToLine className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          aria-label="Eingefügtes Bild entfernen"
+                          title="Bild löschen"
+                          onClick={() => {
+                            onChangePage(page.pageNumber, (prev) => ({
+                              ...prev,
+                              images: prev.images.filter((item) => item.id !== img.id),
+                            }));
+                            onSelectImage(null);
+                          }}
+                          className="w-7 h-7 rounded-lg hover:bg-red-500/80 text-rose-200 flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        {onReturnToPen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectImage(null);
+                              onReturnToPen();
+                            }}
+                            title="Zurück zum Stift"
+                            className="ml-0.5 px-2 h-7 rounded-lg bg-[#0d9488] hover:bg-[#0f766e] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <PenTool className="w-3 h-3" />
+                            <span className="hidden sm:inline">Stift</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  /* Corner quick-grab button while drawing so pen strokes over images still work */
+                  <button
+                    type="button"
+                    aria-label="Bild bearbeiten (verschieben oder Größe ändern)"
+                    title="Bild verschieben / Größe ändern"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPageInteract(page.pageNumber);
+                      onSelectImage(img.id);
+                      onActivateSelectTool?.();
+                    }}
+                    style={{
+                      left: `${Math.min(97, (img.x + img.w) * 100)}%`,
+                      top: `${Math.max(1, img.y * 100)}%`,
+                      transform: 'translate(-100%, 4px)',
+                    }}
+                    className="absolute z-20 px-1.5 h-6 rounded-md bg-white/95 border border-slate-300 text-[#0b2545] hover:border-[#0d9488] hover:text-[#0d9488] shadow-sm flex items-center gap-1 text-[10px] font-bold cursor-pointer"
+                  >
+                    <Move className="w-3 h-3" />
+                    <span className="hidden sm:inline">Foto</span>
+                  </button>
+                )}
+              </React.Fragment>
+            );
+          })}
 
         {/* Typed Text Notes */}
         {page.textBoxes.map((box) => {

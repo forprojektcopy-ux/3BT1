@@ -18,17 +18,20 @@ describe('studioSwipe', () => {
     assert.equal(resolveStudioSwipeDirection(-120, 5, 1100), 0);
   });
 
-  it('steps cleanly across all 5 studio views without wrapping out of bounds', () => {
+  it('steps cleanly across all 6 studio views including powerpoint without wrapping out of bounds', () => {
     assert.deepEqual(STUDIO_STEP_ORDER, [
       'media',
+      'powerpoint',
       'summary',
       'mindmap',
       'flashcards',
       'practice',
     ]);
     assert.equal(getAdjacentStudioStep('media', -1), null);
-    assert.equal(getAdjacentStudioStep('media', 1), 'summary');
-    assert.equal(getAdjacentStudioStep('summary', -1), 'media');
+    assert.equal(getAdjacentStudioStep('media', 1), 'powerpoint');
+    assert.equal(getAdjacentStudioStep('powerpoint', -1), 'media');
+    assert.equal(getAdjacentStudioStep('powerpoint', 1), 'summary');
+    assert.equal(getAdjacentStudioStep('summary', -1), 'powerpoint');
     assert.equal(getAdjacentStudioStep('summary', 1), 'mindmap');
     assert.equal(getAdjacentStudioStep('practice', 1), null);
     assert.equal(getAdjacentStudioStep('practice', -1), 'flashcards');
